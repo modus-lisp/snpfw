@@ -1,0 +1,17 @@
+name = "snpfw"
+defaultTargets = ["Snpfw", "difftest", "fwlc"]
+
+[[lean_lib]]
+name = "Snpfw"
+
+[[lean_exe]]
+name = "difftest"
+root = "DiffTest"
+
+[[lean_exe]]
+name = "fwlc"
+root = "FwlC"
+
+[[lean_exe]]
+name = "ptbytes"
+root = "PtBytes"

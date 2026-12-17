@@ -1,0 +1,63 @@
+;;;; fwcfg.fw -- read QEMU's fw_cfg items into private memory (SEV-SNP).
+;;;;
+;;;; fw_cfg's I/O ports: write an item number to the selector (#x510), then read the item a byte
+;;;; at a time from the data port (#x511), or have the host DMA it: write a descriptor
+;;;; (control, length, address, all big-endian) somewhere the host can read, and its address,
+;;;; big-endian, to #x514/#x518.  Under SEV-SNP each port access is a GHCB exit, and the host
+;;;; can only DMA into SHARED memory, so the data arrives in a shared bounce buffer and the
+;;;; firmware copies it into private memory a chunk at a time.  Sizes come from the data port.
+;;;;
+;;;; Nothing here trusts the host.  The firmware does not poll the descriptor's control word
+;;;; for completion (QEMU completes the DMA during the port write; a host that does not just
+;;;; supplies different bytes, and the hashes table check is what catches wrong bytes).  What
+;;;; this unit guarantees is where it writes: the private buffer, and the descriptor.
+
+(defconst fw-cfg-selector #x510)
+(defconst fw-cfg-data #x511)
+(defconst fw-cfg-dma-hi #x514)
+(defconst fw-cfg-dma-lo #x518)
+(defconst dma-ctl-read 2)
+
+(defpure bswap32 ((x u64))
+  (bit-or (bit-or (bit-and (shr x 24) #xFF) (bit-and (shr x 8) #xFF00))
+          (bit-or (bit-and (shl x 8) #xFF0000) (bit-and (shl x 24) #xFF000000))))
+
+;;; The little-endian u32 item ITEM (the size items are), through the data port.
+(defproc fwcfg-u32 ((item u64)) u64
+  (io-out 2 fw-cfg-selector item)
+  (let ((b0 (bit-and (io-in 1 fw-cfg-data) #xFF))
+        (b1 (bit-and (io-in 1 fw-cfg-data) #xFF))
+        (b2 (bit-and (io-in 1 fw-cfg-data) #xFF))
+        (b3 (bit-and (io-in 1 fw-cfg-data) #xFF)))
+    (bit-or (bit-or b0 (shl b1 8)) (bit-or (shl b2 16) (shl b3 24)))))
+
+;;; V's low 32 bits, big-endian, at A.
+(defproc store-be32 ((a u64) (v u64)) unit
+  (store8 a (shr v 24))
+  (store8 (+ a 1) (shr v 16))
+  (store8 (+ a 2) (shr v 8))
+  (store8 (+ a 3) v))
+
+;;; Ask the host to DMA the next N bytes of the selected item into BOUNCE.  DESC is 16 bytes of
+;;; shared memory for the descriptor.
+(defproc fwcfg-dma ((desc u64) (bounce u64) (n u64)) unit
+  (store-be32 desc dma-ctl-read)
+  (store-be32 (+ desc 4) n)
+  (store-be32 (+ desc 8) (shr bounce 32))
+  (store-be32 (+ desc 12) bounce)
+  (io-out 4 fw-cfg-dma-hi (bswap32 (shr desc 32)))
+  (io-out 4 fw-cfg-dma-lo (bswap32 (bit-and desc #xFFFFFFFF))))
+
+;;; SIZE bytes of item ITEM into DST, a chunk of 2^BSHIFT bytes at a time through BOUNCE.
+;;; OFF, the bytes copied so far, never passes SIZE: each chunk is the smaller of what is left
+;;; and the chunk size.  That is the whole argument that the copy stays inside DST[0, SIZE).
+(defproc fwcfg-fetch ((item u64) (size u64) (dst u64) (bounce u64) (bshift u64) (desc u64)) unit
+  (io-out 2 fw-cfg-selector item)
+  (fold (c 0 (shr (+ size (- (shl 1 bshift) 1)) bshift)) ((off 0))
+    (step
+      (let ((n (if (< (- size off) (shl 1 bshift)) (- size off) (shl 1 bshift))))
+        (fwcfg-dma desc bounce n)
+        (for (j 0 n)
+          (store8 (+ dst (+ off j)) (load8 (+ bounce j))))
+        (next (+ off n))))
+    (unless (= off size) (fail 7))))

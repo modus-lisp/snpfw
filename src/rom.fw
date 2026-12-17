@@ -1,0 +1,137 @@
+;;;; rom.fw -- the ROM's main procedure: the memory layout, then measured boot.
+;;;;
+;;;; rom/start.S, fw_reset32 and fw_setup get the CPU from the reset vector to long mode on an identity map of the low
+;;;; 4 GB, and fw_entry sets RSP and calls rom-main (or rom-measure, in the ROM that prints digests).
+;;;;
+;;;;   0x1000-0x6fff  page tables (fw_reset32)   0x7000   zero page (4 KB)
+;;;;   0x8000         page table, first 2 MB     0x10000  DMA descriptor (its own page; SHARED)
+;;;;   0x11000        digest scratch (32)        0x12000  the SEV hashes table (QEMU writes it
+;;;;   0x11800        setup_data + CC blob                there, as the footer asks)
+;;;;   0x13000        SNP CPUID page (the PSP)   0x14000  SNP secrets page (the PSP)
+;;;;   0x20000        command line (64 KB)       0x30000  bounce buffer (64 KB; SHARED)
+;;;;   0x70000-0x80000 stack
+;;;;   0x1000000      setup + kernel (64 MB)     0x8000000 initrd (128 MB)
+;;;;
+;;;; Under SEV the SHARED pages are mapped without the C-bit, so the host can read the
+;;;; descriptor and DMA into the bounce buffer; everything else is encrypted.  Without SEV
+;;;; every page is ordinary memory and the code is the same.
+
+(import fwcfg)
+(import sha256)
+(import validate)
+(import linux)
+(import boot)
+
+(defconst hash-table #x12000)
+(defconst hash-area 256)
+(defconst kbuf #x1000000)
+(defconst kcap #x4000000)
+(defconst ibuf #x8000000)
+(defconst icap #x8000000)
+(defconst cbuf #x20000)
+(defconst ccap #x10000)
+(defconst bounce #x30000)
+(defconst bshift 16)
+(defconst desc #x10000)
+(defconst dig #x11000)
+(defconst zp #x7000)
+
+;;; RAM: QEMU's FW_CFG_RAM_SIZE (its low 32 bits), read once.  Page-aligned, at least 256 MB
+;;; (ibuf + icap: the buffers are RAM), at most 2 GB (below q35's PCI hole), or stop with 9.
+(defconst ram-size-item #x03)
+(defconst ram-max #x80000000)
+
+;;; CPUs: QEMU's FW_CFG_NB_CPUS (16 bits; past its end fw_cfg reads 0), read once: 1 to 64, or
+;;; stop with 10.  The host's word: a wrong one costs CPUs, or the time Linux waits for them.
+(defconst nb-cpus-item #x05)
+(defconst cpus-max 64)
+
+(defconst sev-info-req #x002)               ; GHCB MSR protocol: SEV_INFO (answer 0x001)
+(defconst cc-page #x11800)
+(defconst cpuid-page #x13000)               ; lean/Snpfw/Fwl/Footer.lean's snpPages
+(defconst secrets-page #x14000)
+
+;;; Make private, validate and zero N pages at BASE.
+(defproc fresh-pages ((base u64) (n u64)) unit
+  (validate-pages base n)
+  (for (i 0 (* n #x1000))
+    (store8 (+ base i) 0)))
+
+;;; The BIOS area, 0xf0000-0xfffff: validated, and zero under SEV-SNP.  Without SNP it is QEMU's
+;;; alias of this ROM, read-only under plain KVM and writable RAM under plain SEV, where zeroing
+;;; it would erase the loop doing it; there the ROM is what a BIOS would leave.  INFO is the
+;;; SEV_INFO answer, which rom/handlers.S gives as 0x015 without SNP.
+(defproc bios-pages ((info u64)) unit
+  (validate-pages #xf0000 #x10)
+  (when (= (bit-and info #xfff) 1)
+    (for (i 0 #x10000)
+      (store8 (+ #xf0000 i) 0))))
+
+;;; Under SEV-SNP, Linux booted without EFI takes every e820 RAM page as validated (src/linux.fw),
+;;; and the kernel and initrd buffers are written before that: so make private and validate,
+;;; once each (validate.fw), all RAM the map lists, before anything else.  The launch validated
+;;; 0x70000-0x7ffff (the stack, Footer.lean's snpPages) and nothing else there, so that is
+;;; skipped.  Without SEV-SNP the two primitives do nothing (rom/handlers.S).
+(defproc rom-main () u64
+  (let ((ram (fwcfg-u32 ram-size-item))
+        (cpus (fwcfg-u32 nb-cpus-item)))
+    (when (> ram ram-max) (fail 9))
+    (when (< ram #x10000000) (fail 9))
+    (when (> (bit-and ram #xfff) 0) (fail 9))
+    (when (> cpus cpus-max) (fail 10))
+    (when (< cpus 1) (fail 10))
+    ;; the rest of the first MB, but the VGA hole and the launch's and the shared pages:
+    ;; Linux reads it as a BIOS leaves it (the BIOS data area in page 0, the EBDA, tables and
+    ;; option ROMs searched in 0xc0000-0xfffff), so validated and zero, no tables, no ROMs
+    ;; (but see bios-pages).  Page 0xf000 is left out, and not in the e820 map: a waiting CPU's
+    ;; stack would be there (real mode, SS:SP = 0:0), so an event the host injects into it fails
+    ;; at the push instead of running whatever page 0 says (lean/Snpfw/Proofs/ApPark.lean).
+    (fresh-pages 0 1)
+    (fresh-pages #x9000 6)
+    (fresh-pages #x16000 10)
+    ;; the host's SEV_INFO answer, through rom/handlers.S, which without SNP answers 0x015: SNP
+    ;; zeroes the BIOS area and links the CC blob from the zero page.  (Linux takes a blob as
+    ;; SNP and would fail without it; a host that hides SNP only stops the boot.)
+    (let ((info (ghcb-msr sev-info-req)))
+      (fresh-pages #xc0000 #x30)
+      (bios-pages info)
+      (validate-pages #x40000 #x30)
+      (validate-pages #x80000 #x20)
+      (validate-pages #x100000 (shr (- ram #x100000) 12))
+      (cc-blob cc-page cpuid-page secrets-page)
+      (acpi-tables cpus)
+      (measured-boot hash-table hash-area kbuf kcap ibuf icap cbuf ccap bounce bshift desc dig zp
+                     ram (if (= (bit-and info #xfff) 1) cc-page 0)))))
+
+;;; The measuring ROM: fetch the three blobs as measured-boot does and print their SHA-256 on
+;;; the serial port, for building the table plain QEMU does not build.  Not part of the
+;;; proved path.
+(defconst com1 #x3f8)
+
+(defpure hexdigit ((d u64)) (+ d (if (< d 10) 48 87)))
+
+(defproc put-hex ((a u64) (n u64)) unit
+  (for (i 0 n)
+    (let ((b (load8 (+ a i))))
+      (io-out 1 com1 (hexdigit (shr b 4)))
+      (io-out 1 com1 (hexdigit (bit-and b 15))))))
+
+(defproc measure-item ((tag u64) (sitem u64) (ditem u64) (sitem2 u64) (ditem2 u64)
+                       (buf u64) (cap u64)) unit
+  (let ((s1 (if (= sitem2 0) 0 (fwcfg-u32 sitem2)))
+        (s2 (fwcfg-u32 sitem)))
+    (when (> s1 cap) (fail 6))
+    (when (> s2 (- cap s1)) (fail 6))
+    (unless (= sitem2 0) (fwcfg-fetch ditem2 s1 buf bounce bshift desc))
+    (fwcfg-fetch ditem s2 (+ buf s1) bounce bshift desc)
+    (sha256 buf (+ s1 s2) dig)
+    (io-out 1 com1 tag)
+    (io-out 1 com1 61)
+    (put-hex dig 32)
+    (io-out 1 com1 10)))
+
+(defproc rom-measure () u64
+  (measure-item 107 #x08 #x11 #x17 #x18 kbuf kcap)     ; k= setup ++ kernel
+  (measure-item 105 #x0b #x12 0 0 ibuf icap)           ; i= initrd
+  (measure-item 99 #x14 #x15 0 0 cbuf ccap)            ; c= command line
+  0)

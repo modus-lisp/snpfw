@@ -1,0 +1,114 @@
+;;;; linux.fw -- the Linux x86 boot protocol's zero page (struct boot_params).
+;;;;
+;;;; Documentation/arch/x86/boot.rst and zero-page.rst: the 64-bit entry point is 0x200 into
+;;;; the protected-mode kernel, entered in long mode on an identity map with RSI pointing at a
+;;;; 4 KB zero page.  The zero page carries the kernel's own setup header (copied from the
+;;;; image, as a boot loader must), where the initrd and the command line are, and the e820
+;;;; memory map.  Everything written here is inside the zero page.
+;;;;
+;;;; The map's RAM starts at 0x40000: below it are the firmware's own pages (the page tables, the
+;;;; zero page, the shared DMA descriptor and GHCB pages and bounce buffer, the hashes table, the
+;;;; CPUID and secrets pages, the command line), which under SEV-SNP are shared or were never
+;;;; validated as RAM for Linux.  Linux booted without EFI takes every e820 RAM page as validated,
+;;;; so the map lists only what rom-main validated (src/rom.fw).
+
+(defconst zp-size 4096)
+(defconst hdr-start #x1f1)                  ; struct setup_header
+(defconst e820-count #x1e8)                 ; boot_params.e820_entries
+(defconst e820-table #x2d0)                 ; boot_params.e820_table, 20-byte entries
+(defconst e820-ram 1)
+(defconst e820-acpi 3)                      ; ACPI tables: Linux maps these private under SEV
+(defconst acpi-base #x9fc00)                ; the ACPI tables (acpi-tables)
+
+;;; V's low N bytes, little-endian, at A.
+(defproc store-le ((a u64) (v u64) (n u64)) unit
+  (for (i 0 n)
+    (store8 (+ a i) (shr v (* i 8)))))
+
+(defproc e820-entry ((zp u64) (i u64) (addr u64) (size u64) (type u64)) unit
+  (let ((p (+ zp (+ e820-table (* i 20)))))
+    (store-le p addr 8)
+    (store-le (+ p 8) size 8)
+    (store-le (+ p 16) type 4)))
+
+;;; Fill the zero page at ZP for a kernel whose setup sectors are at KBUF, an initrd at IBUF
+;;; (ISIZE bytes), the command line at CBUF, RAMSIZE bytes of RAM below 4 GB, and the
+;;; setup_data list at SD (0: none).
+(defproc linux-zero-page ((zp u64) (kbuf u64) (ibuf u64) (isize u64) (cbuf u64) (ramsize u64)
+                          (sd u64)) unit
+  (for (i 0 zp-size)
+    (store8 (+ zp i) 0))
+  ;; the setup header runs from 0x1f1 to 0x202 plus the byte at 0x201 (boot.rst)
+  (for (i hdr-start (+ #x202 (load8 (+ kbuf #x201))))
+    (store8 (+ zp i) (load8 (+ kbuf i))))
+  (store8 (+ zp #x210) #xff)                ; type_of_loader: undefined
+  (store-le (+ zp #x218) ibuf 4)            ; ramdisk_image
+  (store-le (+ zp #x21c) isize 4)           ; ramdisk_size
+  (store-le (+ zp #x228) cbuf 4)            ; cmd_line_ptr
+  (store-le (+ zp #x250) sd 8)              ; setup_data
+  (store-le (+ zp #x70) acpi-base 8)        ; acpi_rsdp_addr
+  (store8 (+ zp e820-count) 4)
+  (e820-entry zp 0 #x11000 #x1000 e820-acpi)  ; the CC blob's page: Linux maps it again later
+  (e820-entry zp 1 #x40000 #x5fc00 e820-ram)
+  (e820-entry zp 2 acpi-base #x400 e820-acpi)
+  (e820-entry zp 3 #x100000 (- ramsize #x100000) e820-ram))
+
+;;; SEV-SNP: Linux finds the CPUID and secrets pages through a CC blob (cc_blob_sev_info,
+;;; arch/x86/include/asm/sev.h), which a loader without EFI passes as a setup_data entry of
+;;; type 7 (SETUP_CC_BLOB) whose 4-byte payload is the blob's address (struct cc_setup_data).
+;;; At P: the entry (0x00-0x17), at P + 0x20 the blob (40 bytes).  Linux reads the magic and
+;;; the four page fields; the version and the reserved fields are 0.
+(defconst setup-cc-blob #x400000007)        ; setup_data.type 7, .len 4
+(defconst cc-blob-magic #x45444d41)         ; "AMDE"
+(defproc cc-blob ((p u64) (cpuid u64) (secrets u64)) unit
+  (store-le p 0 8)                          ; next: the only entry
+  (store-le (+ p 8) setup-cc-blob 8)
+  (store-le (+ p #x10) (+ p #x20) 8)        ; cc_blob_address
+  (store-le (+ p #x20) cc-blob-magic 8)     ; magic, version, reserved
+  (store-le (+ p #x28) secrets 8)           ; secrets_phys
+  (store-le (+ p #x30) #x1000 8)            ; secrets_len, rsvd1
+  (store-le (+ p #x38) cpuid 8)             ; cpuid_phys
+  (store-le (+ p #x40) #x1000 8))           ; cpuid_len, rsvd2
+
+;;; The ACPI tables Linux finds the CPUs and the IO-APIC in: an RSDP, an XSDT and a MADT, as the
+;;; ACPI specification lays them out (lean/Snpfw/Spec/Acpi.lean builds them from it, and
+;;; acpi_tables_spec says these are those).  Ours, not the host's: QEMU's own come with AML, code
+;;; the host writes and Linux runs.  (Under SEV-SNP Linux does not look for an MP table.)
+;;;   0x000 RSDP (36): revision 2, the XSDT at 0x9fc24;
+;;;   0x024 XSDT (44): one table, the MADT at 0x9fc50;
+;;;   0x050 MADT (584): its checksum at 0x59; local APICs at 0xfee00000; an IO-APIC (id 0) at
+;;;         0xfec00000; ISA IRQ 0 on its pin 2; NMI on every local APIC's LINT1;
+;;;   0x098 64 local APIC entries of 8 bytes: CPU k has APIC id k and is enabled if k < N, else
+;;;         its id is 0xff, which means no CPU, so that the length does not change.
+;;; They sit in the last KB of base memory, which the e820 map lists as ACPI tables.
+(defconst acpi-size 664)
+(defconst acpi-cpus #x98)
+(defconst acpi-madt-sum #x59)
+(deftable acpi-head (
+   #x52 #x53 #x44 #x20 #x50 #x54 #x52 #x20 #x31 #x53 #x4e #x50 #x46 #x57 #x20 #x02
+   #x00 #x00 #x00 #x00 #x24 #x00 #x00 #x00 #x24 #xfc #x09 #x00 #x00 #x00 #x00 #x00
+   #xb3 #x00 #x00 #x00 #x58 #x53 #x44 #x54 #x2c #x00 #x00 #x00 #x01 #xe4 #x53 #x4e
+   #x50 #x46 #x57 #x20 #x53 #x4e #x50 #x46 #x57 #x54 #x42 #x4c #x01 #x00 #x00 #x00
+   #x53 #x4e #x50 #x46 #x01 #x00 #x00 #x00 #x50 #xfc #x09 #x00 #x00 #x00 #x00 #x00
+   #x41 #x50 #x49 #x43 #x48 #x02 #x00 #x00 #x04 #x00 #x53 #x4e #x50 #x46 #x57 #x20
+   #x53 #x4e #x50 #x46 #x57 #x54 #x42 #x4c #x01 #x00 #x00 #x00 #x53 #x4e #x50 #x46
+   #x01 #x00 #x00 #x00 #x00 #x00 #xe0 #xfe #x01 #x00 #x00 #x00 #x01 #x0c #x00 #x00
+   #x00 #x00 #xc0 #xfe #x00 #x00 #x00 #x00 #x02 #x0a #x00 #x00 #x02 #x00 #x00 #x00
+   #x00 #x00 #x04 #x06 #xff #x00 #x00 #x01))
+
+;;; Byte I of the tables for N CPUs.  #xdc: the MADT's checksum with none enabled; enabling
+;;; CPU k adds k + 2 to its sum.
+(defpure acpi-byte ((n u64) (i u64))
+  (if (= i acpi-madt-sum) (bit-and (- #xdc (shr (* n (+ n 3)) 1)) #xff)
+  (if (< i acpi-cpus) (tref acpi-head i)
+    (let ((k (shr (- i acpi-cpus) 3))
+          (j (bit-and i 7)))
+      (if (= j 1) 8
+      (if (= j 2) k
+      (if (= j 3) (if (< k n) k #xff)
+      (if (= j 4) (if (< k n) 1 0)
+        0))))))))
+
+(defproc acpi-tables ((n u64)) unit
+  (for (i 0 acpi-size)
+    (store8 (+ acpi-base i) (acpi-byte n i))))

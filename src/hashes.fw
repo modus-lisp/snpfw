@@ -1,0 +1,78 @@
+;;;; hashes.fw -- check a blob against the SEV hashes table (measured direct boot).
+;;;;
+;;;; QEMU puts a table in the launch-measured part of the firmware image (target/i386/sev.c,
+;;;; SevHashTable): a GUID, a u16 length, then entries of a GUID, a u16 length and a SHA-256
+;;;; digest, one each for the kernel, the initrd and the command line.  Since the table is part
+;;;; of the launch measurement, the guest owner's attestation covers it; the firmware's job is
+;;;; to refuse a blob whose SHA-256 is not the one the table names.  The table sits in private
+;;;; memory, so unlike a fw_cfg size the host cannot change it under us.
+;;;;
+;;;; The rule is strict: a blob whose GUID is not in the table is refused, and so is a table
+;;;; with an entry shorter than its own 18-byte header or longer than what is left.
+
+(import sha256)
+
+;;; The four GUIDs as they sit in memory (EFI byte order: the first three fields little-endian):
+;;; 0 kernel, 1 initrd, 2 command line, 3 the table itself.
+(deftable guids (
+   #x37 #x94 #xe7 #x4d #xd2 #xab #x7f #x42 #xb8 #x35 #xd5 #xb1 #x72 #xd2 #x04 #x5b
+   #x31 #xf7 #xba #x44 #x2f #x3a #xd7 #x4b #x9a #xf1 #x41 #xe2 #x91 #x69 #x78 #x1d
+   #xd8 #x2d #xd0 #x97 #x20 #xbd #x94 #x4c #xaa #x78 #xe7 #x71 #x4d #x36 #xab #x2a
+   #x06 #xd6 #x38 #x94 #x22 #x4f #xc9 #x4c #xb4 #x79 #xa7 #x93 #xd4 #x11 #xfd #x21))
+
+;;; The little-endian u16 at A.
+(defproc load16 ((a u64)) u64
+  (let ((lo (load8 a))
+        (hi (load8 (+ a 1))))
+    (bit-or lo (shl hi 8))))
+
+;;; 1 if the 16 bytes at P are GUID number GI, else 0.
+(defproc guid-at ((p u64) (gi u64)) u64
+  (fold (j 0 16) ((same 1))
+    (step
+      (let ((b (load8 (+ p j))))
+        (if (= b (tref guids (+ (shl gi 4) j))) (next same) (next 0))))
+    same))
+
+;;; 1 if the N bytes at A and at B are equal, else 0.
+(defproc bytes-eq ((a u64) (b u64) (n u64)) u64
+  (fold (j 0 n) ((same 1))
+    (step
+      (let ((x (load8 (+ a j)))
+            (y (load8 (+ b j))))
+        (if (= x y) (next same) (next 0))))
+    same))
+
+;;; The address of the digest the table at TBL holds for GUID GI.  AREA is the size of the
+;;; region the firmware image set aside for the table.  Stops (4) if there is no table, it is
+;;; malformed, or it has no entry for GI.
+;;;
+;;; The walk carries OFF, the next entry's offset, and ST: 0 still looking, 1 found (the entry
+;;; at OFF), 2 stopped without finding it.  Each entry moves OFF by at least 18, so TLEN steps
+;;; are more than enough; the steps after the walk has ended change nothing.
+(defproc find-hash ((tbl u64) (area u64) (gi u64)) u64
+  (unless (= (guid-at tbl 3) 1) (fail 4))
+  (let ((tlen (load16 (+ tbl 16))))
+    (when (or (< tlen 18) (> tlen area)) (fail 4))
+    (fold (i 0 tlen) ((off 18) (st 0))
+      (step
+        (if (> st 0)
+            (next off st)
+            (if (> (+ off 18) tlen)
+                (next off 2)
+                (let ((elen (load16 (+ tbl (+ off 16)))))
+                  (if (or (< elen 18) (> elen (- tlen off)))
+                      (next off 2)
+                      (if (= (guid-at (+ tbl off) gi) 1)
+                          (if (= elen 50) (next off 1) (next off 2))
+                          (next (+ off elen) 0)))))))
+      (unless (= st 1) (fail 4))
+      (+ tbl (+ off 18)))))
+
+;;; Check LEN bytes at SRC against the table's entry for GI; DIG is 32 bytes of scratch for
+;;; the digest.  Answers 0, or stops: 4 (no usable entry), 5 (the digest differs).
+(defproc verify-blob ((tbl u64) (area u64) (gi u64) (src u64) (len u64) (dig u64)) u64
+  (let ((h (find-hash tbl area gi)))
+    (sha256 src len dig)
+    (unless (= (bytes-eq h dig 32) 1) (fail 5))
+    0))

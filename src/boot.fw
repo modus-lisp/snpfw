@@ -1,0 +1,52 @@
+;;;; boot.fw -- measured direct boot: fetch, verify, hand over.
+;;;;
+;;;; The kernel's table entry is the SHA-256 of the setup sectors followed by the rest of the
+;;;; kernel (QEMU's build_kernel_loader_hashes hashes the two fw_cfg items as one), so the two
+;;;; are fetched back to back into one buffer and verified as one blob.  Each blob is verified
+;;;; in private memory after it has been copied, and only private memory is handed over.
+
+(import fwcfg)
+(import hashes)
+(import linux)
+
+;;; fw_cfg items (QEMU's FW_CFG_*)
+(defconst item-ram-size #x03)
+(defconst item-kernel-size #x08)
+(defconst item-initrd-size #x0b)
+(defconst item-kernel-data #x11)
+(defconst item-initrd-data #x12)
+(defconst item-cmdline-size #x14)
+(defconst item-cmdline-data #x15)
+(defconst item-setup-size #x17)
+(defconst item-setup-data #x18)
+
+;;; Fetch setup + kernel into KBUF (room for KCAP bytes), the initrd into IBUF (ICAP), the
+;;; command line into CBUF (CCAP); verify each against the hashes table at TBL (AREA bytes);
+;;; hand over with the zero page at ZP, whose e820 map gives RAM bytes of RAM.  BOUNCE (2^BSHIFT
+;;; bytes) and DESC (16 bytes) are shared; DIG is 32 bytes of scratch.  Stops with 6 if a size
+;;; does not fit, 4 or 5 if a blob does not verify, 8 if the kernel has no 64-bit entry point.
+;;; RAM is the caller's: read once, so the map says what the caller validated.
+(defproc measured-boot ((tbl u64) (area u64) (kbuf u64) (kcap u64) (ibuf u64) (icap u64)
+                        (cbuf u64) (ccap u64) (bounce u64) (bshift u64) (desc u64) (dig u64) (zp u64)
+                        (ram u64) (sd u64)) u64
+  (let ((ssize (fwcfg-u32 item-setup-size))
+        (ksize (fwcfg-u32 item-kernel-size))
+        (isize (fwcfg-u32 item-initrd-size))
+        (csize (fwcfg-u32 item-cmdline-size)))
+    (when (< ssize #x400) (fail 6))
+    (when (> ssize kcap) (fail 6))
+    (when (> ksize (- kcap ssize)) (fail 6))
+    (when (> isize icap) (fail 6))
+    (when (> csize ccap) (fail 6))
+    (fwcfg-fetch item-setup-data ssize kbuf bounce bshift desc)
+    (fwcfg-fetch item-kernel-data ksize (+ kbuf ssize) bounce bshift desc)
+    (verify-blob tbl area 0 kbuf (+ ssize ksize) dig)
+    (fwcfg-fetch item-initrd-data isize ibuf bounce bshift desc)
+    (verify-blob tbl area 1 ibuf isize dig)
+    (fwcfg-fetch item-cmdline-data csize cbuf bounce bshift desc)
+    (verify-blob tbl area 2 cbuf csize dig)
+    ;; the kernel is verified: its header says whether it has a 64-bit entry (xloadflags bit 0)
+    (when (= (bit-and (load8 (+ kbuf #x236)) 1) 0) (fail 8))
+    (linux-zero-page zp kbuf ibuf isize cbuf ram sd)
+    (handover (+ kbuf (+ ssize #x200)) zp)
+    0))

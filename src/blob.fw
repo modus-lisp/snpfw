@@ -1,0 +1,20 @@
+;;;; blob.fw -- copy a blob whose size the host chose.
+;;;;
+;;;; The pattern behind every fw_cfg read: the host puts a size somewhere (in shared memory,
+;;;; which it may rewrite at any moment) and the firmware copies that many bytes into a buffer
+;;;; of its own.  The property is the classic one: whatever the host writes, and whenever, no
+;;;; store lands outside [DST, DST + CAP).  The size is read ONCE into a local and that local
+;;;; is both checked and used; reading it twice would be the textbook double fetch.
+
+;;; LEN bytes from SRC to DST, one at a time.
+(defproc copy-bytes ((dst u64) (src u64) (len u64)) unit
+  (for (j 0 len)
+    (store8 (+ dst j) (load8 (+ src j)))))
+
+;;; The blob's size is the little-endian word at HDR; the blob follows at SRC.  DST has room
+;;; for CAP bytes.  Answers the size; stops (code 3) if it does not fit.
+(defproc copy-blob ((hdr u64) (src u64) (dst u64) (cap u64)) u64
+  (let ((size (load64 hdr)))
+    (when (> size cap) (fail 3))
+    (copy-bytes dst src size)
+    size))

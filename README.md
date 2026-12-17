@@ -1,0 +1,95 @@
+# snpfw
+
+A launch firmware for AMD SEV-SNP guests, with a machine-checked proof about the bytes that run. It is a 64 KB ROM that does
+measured direct boot: QEMU hands it a Linux kernel, an initrd and a command line; it checks each against the hashes that the chip
+measured at launch, and starts the kernel or stops.
+
+The program is written in FWL, a small C-like language in Lisp syntax. Lean 4 holds the proofs, the compiler, and the ROM itself:
+Lean writes the 64 KB file, and no assembler or linker takes part.
+
+**Status: a prototype.** It boots Debian's 6.1 and 6.12 cloud kernels to `/init` on real SEV-SNP hardware (one machine, an EPYC 7C13
+"Milan", with QEMU and KVM), with 1, 4 and 64 CPUs. Nobody outside the project has reviewed the proofs' statements yet. That
+review is the useful one: Lean checks the proofs, but only people can check that the statements say the right thing.
+
+## What is proved
+
+`whole_rom` (`lean/Snpfw/Proofs/RomFile.lean`): take a CPU running under SEV-SNP, reading this file, from its reset state. Let the
+host answer anything it likes and inject any exception at any moment. Then at every moment, one of two things holds:
+
+- the CPU is at the first instruction of a kernel, and that kernel, its initrd and its command line match the hashes measured at
+  launch;
+- the CPU is in the ROM, or stopped, and nothing has been handed over.
+
+Along the way, no page is validated twice, the firmware touches only private, validated memory (apart from the two buffers it
+shares with the host), and it never reads the secrets page.
+
+It says what can happen, not that every boot succeeds. A host can always stop a guest. That an undisturbed boot gets to the kernel
+is proved in parts (`reset_ok`, `setup_ok`, `rom_boot`).
+
+## What you have to trust
+
+- **Lean**: its proof checker, with Lean's three standard axioms and no others; and its compiler and runtime, which run `fwlc` to
+  write the proved list of bytes to a file.
+- **The CPU**: that it behaves as the models here say. There are four, for 16/32-bit start-up, `fw_reset32`, the 64-bit handlers and
+  the compiled program, and rules that join them. Each file lists its assumptions, and `docs/proofs.md` collects them.
+- **The statements**: what "match the hashes" and "a correct zero page" mean (`lean/Snpfw/Spec/`).
+- One assumption is about this code rather than the hardware: that the compiled program's data accesses never land in its own stack.
+
+Not covered at all: side channels, the kernel after it starts, and denial of service.
+
+GNU tools, Python, SBCL, QEMU and KVM are not on the list. Some are used to generate Lean files or to test, but the proofs are about
+what comes out, and the guest treats QEMU and KVM as the attacker.
+
+## Checking a guest
+
+The chip's attestation report says what was launched. `rom/verify.lisp` works out the measurement to expect, and checks the report's
+signature up to AMD's Milan root key, whose hash is pinned in the script. It uses
+[`cl-sev-snp`](https://github.com/modus-lisp/cl-sev-snp), in Common Lisp, and runs on SBCL or on
+[Modus](https://github.com/modus-lisp/modus). This part is tested, not proved.
+
+```sh
+rom/verify.lisp measure ROM KERNEL INITRD CMDLINE CPUS
+rom/verify.lisp report REPORT CERT_CHAIN VCEK
+```
+
+Set `CL_SEV_SNP` to a checkout of `cl-sev-snp`, and `MODUS_LISP` to the directory that holds its dependencies (`natrium`, `cram`,
+`json-simple`, from the same organization).
+
+## Build
+
+You need [elan](https://github.com/leanprover/elan); the Lean version is pinned in `lean/lean-toolchain`. There is no Mathlib.
+
+```sh
+(cd lean && lake build)     # checks every proof; several minutes from clean
+rom/build.sh boot.rom       # writes the ROM
+```
+
+Boot a kernel with it. The first needs QEMU and KVM; the second also needs an SEV-SNP host:
+
+```sh
+rom/qemu-test.sh BZIMAGE
+QEMU=qemu-system-x86_64 rom/snp-launch-test.sh BZIMAGE
+```
+
+Other tests, which compare Lean with outside tools (binutils, SBCL, a C compiler and Python):
+
+```sh
+test/rom.sh                 # GNU as and ld make the same ROM from the same parts
+test/encoding.sh            # objdump reads the compiled code as Lean does; also test/handlers.sh, test/start.sh
+test/run.sh 500             # the compiled code against the Lean definitions, on 500 simulated hosts
+rom/snp-offline.sh          # QEMU's own parsers on the ROM; needs QEMU_SRC, a QEMU source tree
+```
+
+## Reading it
+
+- [`docs/proofs.md`](docs/proofs.md): every theorem, what it assumes, and what breaks it
+- [`docs/snp.md`](docs/snp.md): SEV-SNP step by step, with what each hardware run showed
+- [`docs/compiler.md`](docs/compiler.md): the verified compiler
+- [`docs/files.md`](docs/files.md): what each file is
+
+To review the claim rather than the proofs, read `whole_rom`, then `InKernel` and `InRom` in `lean/Snpfw/Proofs/Whole.lean`, the
+machine in `lean/Snpfw/Fwl/Whole.lean`, and the specifications in `lean/Snpfw/Spec/`.
+
+## License
+
+MIT; see `LICENSE`.
