@@ -14,7 +14,8 @@ or stops, each byte loaded or stored (`St.seen`) is `TouchOK`:
 * no byte of the secrets page is touched, so nothing the firmware writes anywhere depends on it;
 * no byte of the stack's pages (0x70000-0x7ffff) or of the GHCB page is touched, so the compiled
   code's stack, which its model keeps apart, can be in the same memory (`Proofs/OneMemory.lean`);
-* no byte of the ROM's pages is touched, so the code stays what the launch put there.
+* no byte of the ROM's pages is touched, so the memory there stays as at reset;
+* no byte of the page tables (0x1000-0x6fff, 0x8000-0x8fff) is touched, so the mappings stay as the set-up left them.
 
 The stack's own accesses and the code are not in the record: the compiled code's stack is
 0x70000-0x7ffff, which the launch validated, and the code is the ROM.
@@ -28,7 +29,7 @@ open Snpfw Snpfw.Gen.Validate Snpfw.Gen.Fwcfg Snpfw.Gen.Linux Snpfw.Gen.Boot Snp
 
 /-- A byte the firmware may touch, in a run from `s0`. -/
 def TouchOK (s0 : St) (a : Access) : Prop :=
-  ¬ Region secrets_page 4096 a.addr ∧ ¬ Region stack_pages 0x10000 a.addr ∧ ¬ Region ghcb_page 4096 a.addr ∧ ¬ Region rom_pages 0x10000 a.addr ∧
+  ¬ Region secrets_page 4096 a.addr ∧ ¬ Region stack_pages 0x10000 a.addr ∧ ¬ Region ghcb_page 4096 a.addr ∧ ¬ Region rom_pages 0x10000 a.addr ∧ ¬ Region tables_pages 0x6000 a.addr ∧ ¬ Region pt_page 0x1000 a.addr ∧
   ((a.write = false ∧ Region bounce 0x10000 a.addr) ∨ (a.write = true ∧ Region desc 16 a.addr) ∨
     (s0.shared a.addr = false ∧ (Launched s0 → a.valid = true)))
 
@@ -53,7 +54,7 @@ def Path (s0 s : St) : Prop := TouchesOK s0 s ∧ ∀ g, s0.rmp g = true → s.r
 
 /-- A byte that may be touched now. -/
 def Fine (s0 s : St) (w : Bool) (x : UInt64) : Prop :=
-  ¬ Region secrets_page 4096 x ∧ ¬ Region stack_pages 0x10000 x ∧ ¬ Region ghcb_page 4096 x ∧ ¬ Region rom_pages 0x10000 x ∧
+  ¬ Region secrets_page 4096 x ∧ ¬ Region stack_pages 0x10000 x ∧ ¬ Region ghcb_page 4096 x ∧ ¬ Region rom_pages 0x10000 x ∧ ¬ Region tables_pages 0x6000 x ∧ ¬ Region pt_page 0x1000 x ∧
   ((w = false ∧ Region bounce 0x10000 x) ∨ (w = true ∧ Region desc 16 x) ∨
     (s0.shared x = false ∧ (Launched s0 → s.rmp (pageOf x) = true)))
 
@@ -66,8 +67,8 @@ theorem Path.run {α : Type} {s0 s : St} {m : M α} {A : Bool → UInt64 → Pro
   rcases List.mem_append.mp ha with ha | ha
   · exact hl a ha
   · obtain ⟨h1, h2⟩ := hl2 a ha
-    obtain ⟨n, n', n'', n''', f⟩ := hA _ _ h1
-    refine ⟨n, n', n'', n''', f.imp id (Or.imp id fun ⟨p, v⟩ => ⟨p, fun hL => h2 (v hL)⟩)⟩
+    obtain ⟨n, n', n'', n''', n4, n5, f⟩ := hA _ _ h1
+    refine ⟨n, n', n'', n''', n4, n5, f.imp id (Or.imp id fun ⟨p, v⟩ => ⟨p, fun hL => h2 (v hL)⟩)⟩
 
 theorem Path.then {α β : Type} {s0 s : St} {m : M α} {f : α → M β}
     (h : Path s0 (stateOf (m s)))
@@ -138,18 +139,18 @@ theorem launch_at {s0 s : St} (g : ∀ x, s0.rmp x = true → s.rmp x = true) (h
 /-- Zeroing the pages just validated. -/
 theorem zero_path {s0 s s1 : St} {v : UInt64} (b n : UInt64) (N : Nat) (lo : Nat)
     (hb : b.toNat = lo * 4096) (hN : N ≤ n.toNat * 4096) (hfit : b.toNat + n.toNat * 4096 ≤ 2^64)
-    (hr : ∀ x, Region b N x → ¬ Region secrets_page 4096 x ∧ ¬ Region stack_pages 0x10000 x ∧ ¬ Region ghcb_page 4096 x ∧ ¬ Region rom_pages 0x10000 x ∧ s0.shared x = false)
+    (hr : ∀ x, Region b N x → ¬ Region secrets_page 4096 x ∧ ¬ Region stack_pages 0x10000 x ∧ ¬ Region ghcb_page 4096 x ∧ ¬ Region rom_pages 0x10000 x ∧ ¬ Region tables_pages 0x6000 x ∧ ¬ Region pt_page 0x1000 x ∧ s0.shared x = false)
     (e : validate_pages b n s = .ok v s1) :
     ∀ w x, (w = true ∧ Region b N x) → Fine s0 s1 w x := by
   intro w x ⟨_, hx⟩
-  obtain ⟨h1, h1', h1'', h1''', h2⟩ := hr x hx
+  obtain ⟨h1, h1', h1'', h1''', h4, h5, h2⟩ := hr x hx
   obtain ⟨b1, b2⟩ := region_bounds hx (by omega)
-  exact ⟨h1, h1', h1'', h1''', .inr (.inr ⟨h2, fun _ =>
+  exact ⟨h1, h1', h1'', h1''', h4, h5, .inr (.inr ⟨h2, fun _ =>
     (pages_of_ok e lo (lo + n.toNat) hb (by omega) hfit).at (by omega) (by omega)⟩)⟩
 
 theorem fresh_path {s0 s : St} (h : Path s0 s) (b n : UInt64) (N : Nat) (lo : Nat)
     (hb : b.toNat = lo * 4096) (hN : N = n.toNat * 4096) (hfit : b.toNat + n.toNat * 4096 ≤ 2^64)
-    (hr : ∀ x, Region b N x → ¬ Region secrets_page 4096 x ∧ ¬ Region stack_pages 0x10000 x ∧ ¬ Region ghcb_page 4096 x ∧ ¬ Region rom_pages 0x10000 x ∧ s0.shared x = false) :
+    (hr : ∀ x, Region b N x → ¬ Region secrets_page 4096 x ∧ ¬ Region stack_pages 0x10000 x ∧ ¬ Region ghcb_page 4096 x ∧ ¬ Region rom_pages 0x10000 x ∧ ¬ Region tables_pages 0x6000 x ∧ ¬ Region pt_page 0x1000 x ∧ s0.shared x = false) :
     Path s0 (stateOf (fresh_pages b n s)) := by
   unfold fresh_pages
   refine h.step (validate_pages_acc _ _) nothing fun v s1 e _ h1 => ?_
@@ -163,7 +164,7 @@ theorem fresh_path {s0 s : St} (h : Path s0 s) (b n : UInt64) (N : Nat) (lo : Na
   omega
 
 theorem bios_path {s0 s : St} (h : Path s0 s) (info : UInt64)
-    (hr : ∀ x, Region 0xF0000 0x10000 x → ¬ Region secrets_page 4096 x ∧ ¬ Region stack_pages 0x10000 x ∧ ¬ Region ghcb_page 4096 x ∧ ¬ Region rom_pages 0x10000 x ∧ s0.shared x = false) :
+    (hr : ∀ x, Region 0xF0000 0x10000 x → ¬ Region secrets_page 4096 x ∧ ¬ Region stack_pages 0x10000 x ∧ ¬ Region ghcb_page 4096 x ∧ ¬ Region rom_pages 0x10000 x ∧ ¬ Region tables_pages 0x6000 x ∧ ¬ Region pt_page 0x1000 x ∧ s0.shared x = false) :
     Path s0 (stateOf (bios_pages info s)) := by
   unfold bios_pages
   refine h.step (validate_pages_acc _ _) nothing fun v s1 e _ h1 => ?_
@@ -258,15 +259,15 @@ theorem rom_main_path (s0 : St)
     simp [Nat.shiftRight_eq_div_pow]
     omega
   refine (fresh_path h1 _ _ 0x1000 0 (by decide) (by decide) (by decide)
-    fun x hx => ⟨by apart, by apart, by apart, by apart, by priv⟩).then fun _ s2 _ h2 => ?_
+    fun x hx => ⟨by apart, by apart, by apart, by apart, by apart, by apart, by priv⟩).then fun _ s2 _ h2 => ?_
   refine (fresh_path h2 _ _ 0x6000 9 (by decide) (by decide) (by decide)
-    fun x hx => ⟨by apart, by apart, by apart, by apart, by priv⟩).then fun _ s3 _ h3 => ?_
+    fun x hx => ⟨by apart, by apart, by apart, by apart, by apart, by apart, by priv⟩).then fun _ s3 _ h3 => ?_
   refine (fresh_path h3 _ _ 0xA000 0x16 (by decide) (by decide) (by decide)
-    fun x hx => ⟨by apart, by apart, by apart, by apart, by priv⟩).then fun _ s4 _ h4 => ?_
+    fun x hx => ⟨by apart, by apart, by apart, by apart, by apart, by apart, by priv⟩).then fun _ s4 _ h4 => ?_
   refine h4.step (ghcb_msr_acc _) nothing fun info s5 _ _ h5 => ?_
   refine (fresh_path h5 _ _ 0x30000 0xC0 (by decide) (by decide) (by decide)
-    fun x hx => ⟨by apart, by apart, by apart, by apart, by priv⟩).then fun _ s6 _ h6 => ?_
-  refine (bios_path h6 _ fun x hx => ⟨by apart, by apart, by apart, by apart, by priv⟩).then fun _ s7 _ h7 => ?_
+    fun x hx => ⟨by apart, by apart, by apart, by apart, by apart, by apart, by priv⟩).then fun _ s6 _ h6 => ?_
+  refine (bios_path h6 _ fun x hx => ⟨by apart, by apart, by apart, by apart, by apart, by apart, by priv⟩).then fun _ s7 _ h7 => ?_
   refine h7.step (validate_pages_acc _ _) nothing fun _ s8 _ _ h8 => ?_
   refine h8.step (validate_pages_acc _ _) nothing fun _ s9 e9 _ h9 => ?_
   have v9 : PagesValid s9 0x80 0xA0 := pages_of_ok e9 _ _ (by decide) (by decide) (by decide)
@@ -280,7 +281,7 @@ theorem rom_main_path (s0 : St)
     fun _ s11 _ g11 h11 => ?_
   · obtain ⟨b1, b2⟩ := region_bounds hx (by decide)
     simp only [cc_page, UInt64.reduceToNat] at b1 b2
-    exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, fun hL => launch_at h10.2 hL
+    exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, fun hL => launch_at h10.2 hL
       (0x11000, 0x1000, Snpfw.Spec.OvmfTable.secMem) (by decide) (by decide)
       (by simp only; omega) (by simp only; omega)⟩)⟩
   -- the ACPI tables, in a page validated above
@@ -289,7 +290,7 @@ theorem rom_main_path (s0 : St)
     fun _ s12 _ g12 h12 => ?_
   · obtain ⟨b1, b2⟩ := region_bounds hx (by decide)
     simp only [acpi_base, UInt64.reduceToNat] at b1 b2
-    exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, fun _ =>
+    exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, fun _ =>
       (w10.grow g11).at (by omega) (by omega)⟩)⟩
   have v12 := (v10.grow g11).grow g12
   refine h12.step (m := ite _ _ _) (A := fun _ _ => False)
@@ -321,20 +322,20 @@ theorem rom_main_path (s0 : St)
   cases w with
   | false =>
     rcases hx with hx | hx | hx | hx | hx | hx
-    · exact ⟨by apart, by apart, by apart, by apart, .inl ⟨rfl, hx⟩⟩
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, table hx⟩)⟩
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, kern hx⟩)⟩
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, init hx⟩)⟩
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, cmd hx⟩)⟩
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, scratch hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inl ⟨rfl, hx⟩⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, table hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, kern hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, init hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, cmd hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, scratch hx⟩)⟩
   | true =>
     rcases hx with hx | hx | hx | hx | hx | hx
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inl ⟨rfl, hx⟩)⟩
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, kern hx⟩)⟩
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, init hx⟩)⟩
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, cmd hx⟩)⟩
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, scratch hx⟩)⟩
-    · exact ⟨by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, zero hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inl ⟨rfl, hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, kern hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, init hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, cmd hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, scratch hx⟩)⟩
+    · exact ⟨by apart, by apart, by apart, by apart, by apart, by apart, .inr (.inr ⟨by priv, zero hx⟩)⟩
 
 /-- **Every byte the firmware touches is private and validated, but the bounce buffer it reads and
 the DMA descriptor it writes; and it never touches the secrets page.** -/

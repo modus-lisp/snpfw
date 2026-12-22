@@ -2,9 +2,16 @@
 ;;;; rom/verify.lisp -- what a guest's owner checks, with cl-sev-snp (pure Common Lisp) on $LISP (default sbcl; modus too):
 ;;;;
 ;;;;   rom/verify.lisp measure ROM KERNEL INITRD CMDLINE CPUS     print the launch measurement SEV-SNP must report
-;;;;   rom/verify.lisp report REPORT CERT_CHAIN VCEK              the report (1184 bytes) is signed by that VCEK, the VCEK by
-;;;;                     AMD's ASK, the ASK by AMD's Milan root key, whose certificate's SHA-256 is below; and the report
-;;;;                     has the VCEK's chip and TCB, is from VMPL 0, and its guest cannot be debugged.
+;;;;   rom/verify.lisp report REPORT CERT_CHAIN VCEK MEASUREMENT REPORT_DATA MIN_TCB
+;;;;                     the report (1184 bytes) is signed by that VCEK, the VCEK by AMD's ASK, the ASK by AMD's Milan
+;;;;                     root key, whose certificate's SHA-256 is below; the report has the VCEK's chip and TCB, is from
+;;;;                     VMPL 0, version 2 or later; its MEASUREMENT is the one given (from `measure`), its REPORT_DATA
+;;;;                     the one given (the nonce the guest was asked to put there), both in hex; its policy is
+;;;;                     $SNP_POLICY exactly (default 0x30000, QEMU's: SMT allowed, no debugging, no migration agent,
+;;;;                     ABI 0.0 or later), so no bit the owner did not choose; and its reported and launch TCBs are
+;;;;                     at least MIN_TCB in each of the boot loader, TEE, SNP and microcode levels (MIN_TCB as 16 hex
+;;;;                     digits, byte 0 first, the way AMD's key server names a VCEK: Milan's 04000000000017d5 is boot
+;;;;                     loader 4, TEE 0, SNP 0x17, microcode 0xd5).  Not checked: AMD's revocation list.
 ;;;;
 ;;;; Exit 0 only if it holds.  $CL_SEV_SNP is cl-sev-snp's directory, $MODUS_LISP the one its dependencies are under.
 
@@ -34,21 +41,54 @@
                                :vcpus (parse-integer cpus) :vcpu-signature sig)))
     t))
 
-(defun check-report (path chain vcek)
+(defun le (v s n) (let ((x 0)) (loop for i from (+ s n -1) downto s do (setf x (+ (* x 256) (aref v i)))) x))
+(defun unhex (s n what)
+  (unless (and (= (length s) (* 2 n)) (every (lambda (c) (digit-char-p c 16)) s))
+    (error "~a must be ~d hex digits" what (* 2 n)))
+  (let ((v (make-array n :element-type '(unsigned-byte 8))))
+    (dotimes (i n v) (setf (aref v i) (parse-integer s :start (* 2 i) :end (+ 2 (* 2 i)) :radix 16)))))
+
+;;; Bytes 0, 1, 6, 7 of a Milan TCB: boot loader, TEE, SNP, microcode.
+(defparameter *tcb-parts* '((0 . "boot loader") (1 . "TEE") (6 . "SNP") (7 . "microcode")))
+
+(defun report-fields (v measurement data min-tcb)
+  "What the report's own fields must be, beyond the signature: a list of failures."
+  (let ((failures '()) (policy (let ((p (uiop:getenv "SNP_POLICY"))) (if (and p (plusp (length p)))
+                                                                          (parse-integer p :start (if (search "0x" p) 2 0) :radix 16)
+                                                                          #x30000)))
+        (min (unhex min-tcb 8 "MIN_TCB")))
+    (flet ((fail (fmt &rest args) (push (apply #'format nil fmt args) failures)))
+      (unless (>= (le v 0 4) 2) (fail "report version ~d, not 2 or later" (le v 0 4)))
+      (unless (equalp (subseq v #x90 #xc0) (unhex measurement 48 "MEASUREMENT"))
+        (fail "measurement ~a, not the one expected" (hex (subseq v #x90 #xc0))))
+      (unless (equalp (subseq v #x50 #x90) (unhex data 64 "REPORT_DATA"))
+        (fail "report_data ~a, not the one asked for" (hex (subseq v #x50 #x90))))
+      (unless (= (le v 8 8) policy) (fail "policy #x~x, not #x~x" (le v 8 8) policy))
+      (loop for (at . name) in '((#x180 . "reported") (#x1f0 . "launch"))
+            do (loop for (i . part) in *tcb-parts*
+                     unless (>= (aref v (+ at i)) (aref min i))
+                       do (fail "~a TCB: ~a level ~d, below ~d" name part (aref v (+ at i)) (aref min i)))))
+    (nreverse failures)))
+
+(defun check-report (path chain vcek measurement data min-tcb)
   (destructuring-bind (ask ark) (snp "PEM-TO-DER-LIST" (map 'string #'code-char (octets chain)))
-    (let ((root (hex (snp "SHA256" ark))) (r (snp "PARSE-SNP-REPORT" (octets path))))
+    (let* ((root (hex (snp "SHA256" ark))) (v (octets path)) (r (snp "PARSE-SNP-REPORT" v)))
       (cond ((string/= root *milan-ark*) (format t "the chain's root is not AMD's Milan key: ~a~%" root) nil)
+            ((/= (length v) 1184) (format t "the report is ~d bytes, not 1184~%" (length v)) nil)
             (t (multiple-value-bind (ok failures) (snp "VERIFY-SNP-REPORT" r ark ask (octets vcek))
-                 (if ok
-                     (format t "signed by the VCEK of chip ~a..., up to AMD's Milan root key~%" (subseq (hex (snp "SNP-REPORT-CHIP-ID" r)) 0 16))
-                     (format t "does not verify: ~{~a~^; ~}~%" failures))
-                 ok))))))
+                 (let ((all (append failures (report-fields (coerce v '(simple-array (unsigned-byte 8) (*)))
+                                                            (string-downcase measurement) (string-downcase data) min-tcb))))
+                   (if (and ok (null all))
+                       (format t "signed by the VCEK of chip ~a..., up to AMD's Milan root key; measurement, report_data, ~
+                                  policy and TCB as expected~%" (subseq (hex (snp "SNP-REPORT-CHIP-ID" r)) 0 16))
+                       (format t "does not verify: ~{~a~^; ~}~%" all))
+                   (and ok (null all)))))))))
 
 (let* ((args (uiop:command-line-arguments)) (verb (first args)))
   (finish-output)
   (uiop:quit
    (if (handler-case (cond ((and (equal verb "measure") (= 6 (length args))) (apply #'print-measurement (rest args)))
-                           ((and (equal verb "report") (= 4 (length args))) (apply #'check-report (rest args)))
-                           (t (format t "usage: rom/verify.lisp measure ROM KERNEL INITRD CMDLINE CPUS | report REPORT CERT_CHAIN VCEK~%")))
+                           ((and (equal verb "report") (= 7 (length args))) (apply #'check-report (rest args)))
+                           (t (format t "usage: rom/verify.lisp measure ROM KERNEL INITRD CMDLINE CPUS | report REPORT CERT_CHAIN VCEK MEASUREMENT REPORT_DATA MIN_TCB~%")))
          (error (e) (format t "error: ~a~%" e) nil))
        0 1)))

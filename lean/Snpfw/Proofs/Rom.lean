@@ -42,6 +42,12 @@ def ghcb_page : UInt64 := 0x15000
 /-- The compiled code's stack, 0x70000-0x7ffff: its pages, which no load or store of the firmware touches. -/
 def stack_pages : UInt64 := 0x70000
 
+/-- The page tables `fw_reset32` builds: PML4, PDPT and four PDs, 0x1000-0x6fff, and the page table of the low 2 MB,
+0x8000-0x8fff (`Proofs/PageTables.lean`; the zero page is between them).  No load or store of the program touches them,
+so what the CPU translates by is what the set-up left. -/
+def tables_pages : UInt64 := 0x1000
+def pt_page : UInt64 := 0x8000
+
 /-- The ROM's pages, 4 GB - 64 KB to 4 GB, which hold the code: no load or store of the firmware touches them. -/
 def rom_pages : UInt64 := 0xFFFF0000
 

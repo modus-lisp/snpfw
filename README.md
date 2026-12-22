@@ -26,7 +26,8 @@ shares with the host), and it never reads the secrets page.
 It says what can happen, not that every boot succeeds. A host can always stop a guest. That an undisturbed boot gets there is
 `boots_rom` (`lean/Snpfw/Proofs/Boots.lean`): if the host injects no event and does not stop the CPU, whatever it answers, every
 run reaches that kernel's first instruction, or stops for good at one of the firmware's three refusals (no C-bit in the CPUID
-page, the GHCB set-up refused, or a check failed, said on COM1).
+page, the GHCB set-up refused, or a check failed, said on COM1). So the CPU never gets stuck anywhere else. It does not say that an
+honest host's answers lead to the kernel rather than a refusal: that is tested, not proved.
 
 ## What you have to trust
 
@@ -37,7 +38,9 @@ page, the GHCB set-up refused, or a check failed, said on COM1).
 - **The statements**: what "match the hashes" and "a correct zero page" mean (`lean/Snpfw/Spec/`).
 - The compiled program runs on one memory, as the CPU does: that its data accesses never land in its own stack, which the
   compiler's model keeps apart, is proved (`lean/Snpfw/Proofs/OneMemory.lean`). So is that nothing writes the ROM's pages,
-  which under SEV-SNP are ordinary guest memory, so the code run is the code measured (`lean/Snpfw/Proofs/RomKept.lean`).
+  which under SEV-SNP are ordinary guest memory: they stay as they were at reset (`lean/Snpfw/Proofs/RomKept.lean`). The
+  models fetch the code from Lean's bytes of the ROM, not from memory; that the CPU fetches the same bytes, because the launch
+  put the measured file there, is part of trusting the CPU.
 
 Not covered at all: side channels, the kernel after it starts, and denial of service.
 
@@ -46,14 +49,16 @@ what comes out, and the guest treats QEMU and KVM as the attacker.
 
 ## Checking a guest
 
-The chip's attestation report says what was launched. `rom/verify.lisp` works out the measurement to expect, and checks the report's
-signature up to AMD's Milan root key, whose hash is pinned in the script. It uses
+The chip's attestation report says what was launched. `rom/verify.lisp` works out the measurement to expect. It checks the report's
+signature up to AMD's Milan root key, whose hash is pinned in the script, and then the signed fields: the measurement, the
+REPORT_DATA you asked the guest for, the exact policy (`SNP_POLICY`, default QEMU's 0x30000: no debugging, no migration agent),
+and a lowest TCB you give. It does not check AMD's revocation list. It uses
 [`cl-sev-snp`](https://github.com/modus-lisp/cl-sev-snp), in Common Lisp, and runs on SBCL or on
 [Modus](https://github.com/modus-lisp/modus). This part is tested, not proved.
 
 ```sh
 rom/verify.lisp measure ROM KERNEL INITRD CMDLINE CPUS
-rom/verify.lisp report REPORT CERT_CHAIN VCEK
+rom/verify.lisp report REPORT CERT_CHAIN VCEK MEASUREMENT REPORT_DATA MIN_TCB
 ```
 
 Set `CL_SEV_SNP` to a checkout of `cl-sev-snp`, and `MODUS_LISP` to the directory that holds its dependencies (`natrium`, `cram`,

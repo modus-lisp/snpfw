@@ -6,8 +6,9 @@ import Snpfw.Proofs.OneMemory
 Under SEV-SNP the ROM's pages, 4 GB - 64 KB to 4 GB, are guest memory like any other: the CPU fetches the
 code from them, and a store could change them.  The four machines fetch the code from the ROM's bytes
 (`romFrom`, `reset32`, `Env.rom`, the program's image).  Here: no store of any of them, nor of an event's
-delivery, reaches those pages, so at every moment the memory there is what it was at reset, and what is
-fetched is what the launch measured.
+delivery, reaches those pages, so at every moment the memory there is what it was at reset.  The machines
+fetch from Lean's bytes, not from that memory: that the CPU's fetches see the same bytes (the launch put the
+measured file there) is assumed with the CPU, and this is what keeps the firmware from undoing it.
 
 * `rom/start.S` (`Fwl/Start.lean`) stores only to RAM (`ram`), and an event's frame is below the stack
   pointer, which is checked to be below the ROM;

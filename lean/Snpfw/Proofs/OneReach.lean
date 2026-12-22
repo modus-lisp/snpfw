@@ -77,11 +77,11 @@ inductive RReaches (P : RX → Prop) : RX → Prop where
 
 /-- What the two-memory machine reaches from a state on a run from the entry, the one-memory machine reaches from a
 state that agrees. -/
-theorem reaches_one {c0 : RX} (h0 : At c0.mx) {P : MX → Prop} {Q : RX → Prop} (hq : ∀ c m, Sim c m → P m → Q c)
+theorem reaches_one {c0 : RX} (h0 : At c0.mx) {P : MX → Prop} {Q : RX → Prop} (hq : ∀ c m, RRuns c0 c → Sim c m → P m → Q c)
     {m : MX} (hm : MReaches prog romBase P m) :
     ∀ c, RRuns c0 c → IRuns prog romBase c0.mx (.run m) → Sim c m → RReaches Q c := by
   induction hm with
-  | done hp => exact fun c _ _ h => .done (hq _ _ h hp)
+  | done hp => exact fun c r _ h => .done (hq _ _ r h hp)
   | @step m hex _ ih =>
     intro c r i h
     obtain ⟨m1, hs⟩ := hex
@@ -93,13 +93,14 @@ theorem reaches_one {c0 : RX} (h0 : At c0.mx) {P : MX → Prop} {Q : RX → Prop
 def RStopped (s0 : St) (c : RX) : Prop := ∃ m, Sim c m ∧ Stopped prog romBase s0 m
 
 /-- **The ROM's bytes from `fw_entry`, on the CPU's one memory.**  Every run of the one-memory machine from the
-program's entry, with the shared pages as `At` says, enters the kernel with everything `REntered` says (`rom_boot`'s
+program's entry, with the shared pages as `At` says, comes to a state on a run from the entry (`RRuns`) where it enters the kernel with everything `REntered` says (`rom_boot`'s
 good end), or stops at the `hlt` of `fw_prim_fail`, having written the stop message and handed nothing over. -/
-theorem rom_entry_one {c0 : RX} (h0 : At c0.mx) : RReaches (fun c => REntered c0.st c ∨ RStopped c0.st c) c0 := by
+theorem rom_entry_one {c0 : RX} (h0 : At c0.mx) :
+    RReaches (fun c => RRuns c0 c ∧ (REntered c0.st c ∨ RStopped c0.st c)) c0 := by
   have hb : romBase + (image RomCode.romCode).length < 2 ^ 64 := by
     have := prog_fits
     unfold prog at this; omega
-  exact reaches_one h0 (fun c m h hp => hp.elim (fun he => .inl (entered_sim h he)) (fun hs => .inr ⟨m, h, hs⟩))
+  exact reaches_one h0 (fun c m r h hp => ⟨r, hp.elim (fun he => .inl (entered_sim h he)) (fun hs => .inr ⟨m, h, hs⟩)⟩)
     (rom_entry_machine romBase hb c0.mx h0.shared h0.rip) c0 .refl .refl (sim_mx c0)
 
 end Snpfw.Proofs.OneReach

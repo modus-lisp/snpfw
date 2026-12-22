@@ -363,13 +363,15 @@ the program needs.  And the program runs on one memory, as the CPU does (`Fwl/On
 never to its stack's pages is proved (`TouchOK`), and with it that the machine the program is proved on, whose stack is a
 memory of its own, does what the one-memory machine does (`Proofs/OneMemory.lean`).  Nor does any store, of any of the
 four parts or of an event's delivery, reach the ROM's pages, which under SEV-SNP are guest memory: `whole` also says that at
-every moment they hold what they held at reset, the bytes the launch measured (`Proofs/RomKept.lean`).  And the one-memory
+every moment they hold what they held at reset (`Proofs/RomKept.lean`; that this is the measured file, the bytes the
+models fetch, is the launch's part, assumed with the CPU).  And the one-memory
 machine is not stuck where the other runs: it has a step wherever that one has, so every run of it from `fw_entry`
 enters the kernel or stops (`rom_entry_one`, `Proofs/OneReach.lean`).  With that, `boots` (`Proofs/Boots.lean`): every run of
 the whole CPU in which the host injects nothing and does not stop it reaches the verified kernel or one of the firmware's
-three refusals.
+three refusals.  It does not say which: that an honest host gets the kernel is tested, not proved.
 
 **The owner's side, in our own code.**  `rom/verify.lisp` computes the measurement to expect and checks the report's signature with
 `cl-sev-snp` (pure Common Lisp).  `snp-launch-test.sh` runs it on a Modus binary that was itself built in an attested SEV-SNP guest and
 is equal to SBCL's build of the same tree.  AMD's Milan root key is pinned in the file by its certificate's SHA-256 (taken from AMD's key server); the
-rest of the chain may come from anywhere.  `sev-snp-measure` is a cross-check, if installed.  None of this is proved.
+rest of the chain may come from anywhere.  Beyond the signature it checks the signed fields: the measurement, REPORT_DATA, the
+policy exactly, and that the reported and launch TCBs are at least a floor given; not AMD's revocation list.  `sev-snp-measure` is a cross-check, if installed.  None of this is proved.

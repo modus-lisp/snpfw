@@ -46,8 +46,8 @@ rom/snp-entry-test.sh    KVM: the exception handlers; fw_reset32's SNP path on C
 rom/snp-launch-test.sh   a real SNP launch of the ROM (a dry run without /dev/sev); docs/snp.md
 rom/stub-kernel.sh       a 5 KB bzImage that only says it was handed over (snp-launch-test.sh stub)
 rom/report-init.c        /init for SNP_REPORT: the PSP's attestation report through sev-guest
-rom/verify.lisp          what a guest's owner checks: the launch measurement, and the report's signature up to AMD's Milan
-                         root key (pinned); cl-sev-snp, on Modus or SBCL
+rom/verify.lisp          what a guest's owner checks: the launch measurement, the report's signature up to AMD's Milan
+                         root key (pinned), and its measurement, REPORT_DATA, policy and TCB; cl-sev-snp, on Modus or SBCL
 lean/Snpfw/Fwl/Footer.lean  the ROM's last 480 bytes (hashes area, SEV metadata, the other CPUs' hold loop)
 lean/Snpfw/Spec/OvmfTable.lean  how QEMU reads them, from QEMU 11.1.3's source
 lean/Snpfw/KernelDecide.lean  kernel_decide: decide under binders, checked by the kernel alone

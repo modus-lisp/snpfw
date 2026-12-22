@@ -27,8 +27,10 @@
 #                   asks the PSP for an attestation report; its MEASUREMENT must equal
 #                   cl-sev-snp's for this ROM, kernel, initrd and command line (rom/verify.lisp), and its
 #                   REPORT_DATA what /init asked for.  With SNP_VCEK=DIR the report's signature
-#                   must also verify up to AMD's Milan root key (rom/verify.lisp; the VCEK and
-#                   AMD's certificates are fetched once from AMD's key server into DIR).
+#                   must also verify up to AMD's Milan root key, and rom/verify.lisp checks the
+#                   signed report's own measurement, REPORT_DATA, policy ($SNP_POLICY, default
+#                   QEMU's 0x30000) and TCB (at least $SNP_MIN_TCB, default this chip's) too
+#                   (the VCEK and AMD's certificates are fetched once from AMD's key server into DIR).
 # The kernel must be built with CONFIG_AMD_MEM_ENCRYPT.  SNP_ROM=FILE launches FILE in place of
 # the built ROM.  $LISP (default sbcl; modus too) runs verify.lisp.  SNP_CPUS=N gives the guest N CPUs (default 1); Linux must start them all.
 set -e
@@ -133,7 +135,10 @@ if [ -n "$SNP_REPORT" ] && grep -aq "snpfw-report: measurement" "$tmp/serial"; t
     mkdir -p "$SNP_VCEK"
     [ -s "$chain" ] || curl -fsS -o "$chain" "$kds/cert_chain"
     [ -s "$vcek" ] || curl -fsS -o "$vcek" "$kds/$chip?blSPL=$(spl 384)&teeSPL=$(spl 385)&snpSPL=$(spl 390)&ucodeSPL=$(spl 391)"
-    if LISP=$LISP "$here/verify.lisp" report "$tmp/report" "$chain" "$vcek" > "$tmp/sig" 2>/dev/null; then :; else sig=; fi
+    # the lowest TCB accepted: this chip's levels in December 2026; raise it as AMD's security bulletins require
+    min_tcb=${SNP_MIN_TCB:-04000000000017d5}
+    if LISP=$LISP "$here/verify.lisp" report "$tmp/report" "$chain" "$vcek" "$want" "$sent" "$min_tcb" > "$tmp/sig" 2>/dev/null
+    then :; else sig=; fi
     echo "      signature: $(tail -1 "$tmp/sig")"
   fi
   if [ "$got" = "$want" ] && [ "$data" = "$sent" ] && [ -n "$sig" ]; then

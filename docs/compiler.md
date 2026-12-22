@@ -32,9 +32,11 @@ and nothing else: the code does not touch the firmware's memory except through t
 primitives, in the order the semantics says.
 
 Then, per unit, `Gen.f = Sem P f` (shallow = deep), proved by a tactic that unfolds both.
-After that the trusted part of the toolchain is: the parser from FWL text to AST (both sides
-come from the same AST, so a parser bug cannot make the proofs and the binary disagree), the
-printer from instructions to text and GNU as.  In the ROM the primitives, the stop
+After that the trusted part of the toolchain is the parser from FWL text to AST, and both sides
+come from the same AST, so a parser bug cannot make the proofs and the binary disagree.  No
+printer or assembler is trusted: the ROM's bytes are Lean's encoding of the instructions, proved
+to decode to them (`Fwl/EncodeOk.lean`), and `fwlc --image` writes them (`docs/proofs.md`, the
+file).  The printer to GNU as syntax is used only by tests.  In the ROM the primitives, the stop
 `fw_prim_fail` and the hand-over are routines in the image, proved in `Fwl/Prims.lean`,
 `Fwl/Stop.lean` and `Proofs/RomMachine.lean`.
 
@@ -49,8 +51,9 @@ printer from instructions to text and GNU as.  In the ROM the primitives, the st
 * The tables are read-only memory, disjoint from the stack and from the firmware's memory
   (`Snpfw/Bytes.lean` proves the image holds their words at their addresses).  Not an assumption for
   the ROM: no load or store of the firmware touches the ROM's pages (`TouchOK`), and
-  `Proofs/RomKept.lean` proves that no store of any part of it reaches them, so the code and the
-  tables stay as the launch put them.
+  `Proofs/RomKept.lean` proves that no store of any part of it reaches them, so the memory there
+  stays as it was at reset.  The model reads the tables from the image's bytes; that memory at reset
+  holds them is the launch's part, assumed with the CPU.
 * A primitive call returns, preserves RBX, RBP, RSP, R12-R15 and the stack, may change any
   caller-saved register, and does to the firmware state exactly what `Prim.*` does.
   `fw_prim_fail` does not return.  `fw_prim_handover` returns in the model; the byte-level

@@ -415,7 +415,9 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
   (`one_memory`, `Proofs/OneMemory.lean`), and so is that the stack's pages stay private (`stack_private`).
   And at every moment the ROM's bytes, 4 GB - 64 KB to 4 GB, which under SEV-SNP are guest memory like any other, are
   what they were at reset (`RomKept`, `Proofs/RomKept.lean`): no store of `rom/start.S`, `fw_reset32`, the handlers or the
-  program, nor an event's frame, reaches them, so what each machine fetches from the ROM is what the launch measured.
+  program, nor an event's frame, reaches them.  The machines fetch from Lean's bytes of the ROM, not from memory: that the
+  CPU's fetches see the same bytes, the file the launch measured and put there, is assumed with the CPU, and `RomKept` is
+  what keeps that assumption from being undone by the firmware's own stores.
   It says what can happen, not that the kernel is reached.  `boots` (`Proofs/Boots.lean`; `boots_rom` of the file) does:
   every run of the same CPU in which the host injects no event and does not stop it (`Calm`), whatever it answers, reaches
   the first instruction of a kernel entered as `Entered` says, or stops for good at one of three refusals (`Halted`):
@@ -482,7 +484,11 @@ of them is `TouchOK`:
   to a shared page;
 - none is in the stack's pages (0x70000-0x7ffff) or the GHCB page (0x15000), which is what joins the
   compiled program's two memories into the CPU's one (`Proofs/OneMemory.lean`);
-- none is in the ROM's pages (4 GB - 64 KB to 4 GB), so the code stays as the launch put it (`Proofs/RomKept.lean`).
+- none is in the ROM's pages (4 GB - 64 KB to 4 GB), so the memory there stays as at reset (`Proofs/RomKept.lean`).
+- none is in the page tables `fw_reset32` builds (0x1000-0x6fff and 0x8000-0x8fff; the zero page, 0x7000, is between
+  them), so the program does not change the mappings it runs under, and the C-bits the model takes as fixed (`shared`)
+  stay what the tables give.  Of the handlers, only the set-up writes the tables (the GHCB page's entry); that the #VC
+  handler does not is read from its source, not proved.
 
 `Acc m A P` (`Proofs/Touch.lean`) is "`m` touches only bytes in `A`", one lemma per construct and
 one per procedure; `Path` (`RomTouch.lean`) walks `rom-main`, where what may be touched grows as

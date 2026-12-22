@@ -601,19 +601,25 @@ theorem high_step {H : Hw} (ok : H.E.Ok) {mem0 : Nat → UInt8} (hc : ∀ M, snp
 
 /-! ## The program, and all of it -/
 
+/-- On a run from `w0`, the CPU entered the program at `c0`: the join at `fw_entry`.  So what `InRom` and `InKernel` say
+of the run since `c0` is of this run's own entry, not of some state chosen to suit. -/
+def EnteredAt (H : Hw) (w0 : W) (c0 : RX) : Prop :=
+  ∃ cr3 a, Run H w0 (.high cr3 a) ∧ a.rip = Asm.fwEntry ∧ Enter H.cpos cr3 a c0
+
 /-- The CPU is in the ROM, or stopped, and has handed nothing over.  In the program, when it is at a call of a primitive of
 `rom/handlers.S`, RSP is in the stack with the room that `call_vmgexit` and `call_pvalidate` need; and the stack's words
 are private memory, so what a pop or a `ret` reads is what was pushed (`Priv`). -/
-def InRom (mem0 : Nat → UInt8) : W → Prop
+def InRom (H : Hw) (w0 : W) (mem0 : Nat → UInt8) : W → Prop
   | .low s _ _ _ => romBase ≤ s.cs.base + s.eip ∧ s.cs.base + s.eip < 2 ^ 32
   | .high _ a => a.rip = Asm.fwEntry ∨ ∃ i k, Asm.fetch a.rip = some (i, k)
   | .prog c => romBase ≤ c.rip ∧ c.rip < romBase + prog.length ∧
       (∀ n len, decode c.rip (prog.drop (c.rip - romBase)) = some (.callSym n, len) → Room 1 (c.reg 4)) ∧
-      (∀ a, InStk a → Priv c.st a) ∧ ∃ c0, Entry mem0 c0 ∧ Within c0.st c.st
+      (∀ a, InStk a → Priv c.st a) ∧ ∃ c0, EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ Within c0.st c.st
   | .off => True
 
-/-- The CPU is at the first instruction of a kernel entered as `Entered` says. -/
-def InKernel (mem0 : Nat → UInt8) (w : W) : Prop := ∃ c0 c, w = .prog c ∧ Entry mem0 c0 ∧ REntered c0.st c
+/-- The CPU is at the first instruction of a kernel entered as `Entered` says, of the run since the program's entry `c0`. -/
+def InKernel (H : Hw) (w0 : W) (mem0 : Nat → UInt8) (w : W) : Prop :=
+  ∃ c0 c, w = .prog c ∧ EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ REntered c0.st c
 
 /-- **From the reset vector to the kernel.**  A CPU under SEV-SNP (SEV_STATUS[2:0] = 7) out of reset (`Reset`), with any
 registers and memory, the launch's CPUID page giving the C-bit's place (`hc`), the ROM holding Lean's bytes (`ok`): whatever the host
@@ -622,15 +628,16 @@ kernel that the launch's hashes verify, with everything `Entered` says; or it is
 and has handed nothing over.  And the ROM's pages in memory are as they were at reset (`RomKept`): nothing has written them. -/
 theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
     (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (cr3 cr4 : UInt32) (efer : UInt64) {w : W}
-    (r : Run H (.low s cr3 cr4 efer) w) : (InKernel s.mem w ∨ InRom s.mem w) ∧ RomKept.RomKept s.mem w := by
+    (r : Run H (.low s cr3 cr4 efer) w) :
+    (InKernel H (.low s cr3 cr4 efer) s.mem w ∨ InRom H (.low s cr3 cr4 efer) s.mem w) ∧ RomKept.RomKept s.mem w := by
   -- where the CPU can be
   have key : w = .off ∨ (∃ s' c3 c4 ef, w = .low s' c3 c4 ef ∧ Low H s cr3 cr4 efer s' c3 c4 ef) ∨
       (∃ c3 a, w = .high c3 a ∧ High H.E s.mem c3 a) ∨
-      ∃ c0 c, w = .prog c ∧ Entry s.mem c0 ∧ RRuns c0 c := by
+      ∃ c0 c, w = .prog c ∧ EnteredAt H (.low s cr3 cr4 efer) c0 ∧ Entry s.mem c0 ∧ RRuns c0 c := by
     induction r with
     | refl => exact .inr (.inl ⟨_, _, _, _, rfl, .start (k := 0) (by decide) rfl⟩)
-    | step _ st ih =>
-      rcases ih with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, h, i⟩
+    | step r' st ih =>
+      rcases ih with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, he, h, i⟩
       · cases st; exact .inl rfl
       · rcases low_step h0 h7 h st with rfl | ⟨_, _, _, _, rfl, h⟩ | ⟨_, _, rfl, h⟩
         · exact .inl rfl
@@ -639,13 +646,14 @@ theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s :
       · rcases high_step ok hc h st with rfl | ⟨_, rfl, h⟩ | ⟨m, rfl, h⟩
         · exact .inl rfl
         · exact .inr (.inr (.inl ⟨_, _, rfl, h⟩))
-        · exact .inr (.inr (.inr ⟨m, m, rfl, h, .refl⟩))
+        · cases st with
+          | enter hr en => exact .inr (.inr (.inr ⟨m, m, rfl, ⟨_, _, r', hr, en⟩, h, .refl⟩))
       · cases st with
         | off => exact .inl rfl
-        | prog e => exact .inr (.inr (.inr ⟨m0, _, rfl, h, .step i e⟩))
+        | prog e => exact .inr (.inr (.inr ⟨m0, _, rfl, he, h, .step i e⟩))
   -- the ROM's bytes
   have kept : RomKept.RomKept s.mem w := by
-    rcases key with rfl | ⟨s', c3, c4, ef, rfl, -⟩ | ⟨c3, a, rfl, -⟩ | ⟨m0, m, rfl, h, i⟩
+    rcases key with rfl | ⟨s', c3, c4, ef, rfl, -⟩ | ⟨c3, a, rfl, -⟩ | ⟨m0, m, rfl, -, h, i⟩
     · trivial
     · exact RomKept.kept_before r (fun _ h => nomatch h)
     · exact RomKept.kept_before r (fun _ h => nomatch h)
@@ -653,7 +661,7 @@ theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s :
       rw [RomKept.prog_rom ⟨h.rip.trans entry_at.symm, h.shared⟩ i hx]
       exact h.mem x (.inr ⟨by omega, hx.2⟩)
   refine ⟨?_, kept⟩
-  rcases key with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, h, i⟩
+  rcases key with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, he, h, i⟩
   · exact .inr trivial
   · refine .inr ?_
     show romBase ≤ _ ∧ _
@@ -687,7 +695,7 @@ theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s :
     obtain ⟨p, ip, hsim⟩ := one_memory h0 i
     rcases rom_entry_events romBase hb m0.mx h.shared (h.rip.trans entry_at.symm) ip with ⟨p', hp, -, i'⟩ | ⟨hw, hin⟩
     · -- from the kernel's entry there is no step in the ROM
-      refine .inl ⟨m0, m, rfl, h, entered_sim hsim ?_⟩
+      refine .inl ⟨m0, m, rfl, he, i, h, entered_sim hsim ?_⟩
       have hout := entered_out hp
       cases i' with
       | refl => exact hp
@@ -696,7 +704,7 @@ theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s :
     · obtain ⟨⟨h1, h2⟩, h3⟩ := hin p rfl
       have h2 : p.rip < romBase + prog.length := by unfold prog; exact h2
       obtain ⟨M, rfl, -⟩ := hsim
-      exact .inr (And.intro h1 (And.intro h2 (And.intro h3 (And.intro hpriv ⟨m0, h, hw⟩))))
+      exact .inr (And.intro h1 (And.intro h2 (And.intro h3 (And.intro hpriv ⟨m0, he, i, h, hw⟩))))
 
 /-! ## The joins do happen -/
 
