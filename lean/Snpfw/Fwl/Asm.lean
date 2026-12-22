@@ -22,7 +22,8 @@ SS, CR2 and the other bits of RFLAGS.
 ASSUMED: the decoder and `execA` are the manual's; OUT and IN are a #VC with error code 0x7B (IOIO), as
 SEV-SNP makes them, delivered with the RIP of the instruction; `deliver` is how the CPU delivers an
 exception (IST stack, the gate in `idt64`); PVALIDATE's answer is `Env.any`'s (`Machine.lean` says what it
-can be); and that the code is fetched from the ROM as it is.  LTR also sets the busy bit of the descriptor
+can be); and that the code and `Env.rom` are the ROM's bytes as the launch put them (that no store reaches
+them is proved: `Proofs/RomKept.lean`).  LTR also sets the busy bit of the descriptor
 it loads (in the set-up's own page, `rom/handlers.S`'s IST_PAGE), which is not in `A.cell`.
 -/
 

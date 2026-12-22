@@ -21,7 +21,8 @@ page, or ends at the `hlt` of the stop (`fw_prim_fail`, the image's own routine,
 not handed over.
 
 Assumed beyond the proofs: the decoder and `MExec` are the manual's instructions; the stack is
-its own memory and the image is read-only memory at `b`; the ROM file has the image's bytes (`Proofs/RomFile.lean`);
+its own memory and the image's bytes stay at `b` (both proved for the CPU: `Proofs/OneMemory.lean`,
+`Proofs/RomKept.lean`); the ROM file has the image's bytes (`Proofs/RomFile.lean`);
 the run starts at `fw_entry` in long mode with the shared pages as `hsh` says; `fw_reset32`'s
 far jump gets there with the tables that make it so (`Proofs/RomBoot.lean`, `rom_boot`).
 -/

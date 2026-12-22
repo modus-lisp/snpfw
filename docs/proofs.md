@@ -413,13 +413,17 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
   (`Fwl/OneMem.lean`; after a port instruction the bytes the #VC handler writes, its stack and the GHCB page, may be
   anything).  That this machine does what the two-memory one the program is proved on does is proved, not assumed
   (`one_memory`, `Proofs/OneMemory.lean`), and so is that the stack's pages stay private (`stack_private`).
+  And at every moment the ROM's bytes, 4 GB - 64 KB to 4 GB, which under SEV-SNP are guest memory like any other, are
+  what they were at reset (`RomKept`, `Proofs/RomKept.lean`): no store of `rom/start.S`, `fw_reset32`, the handlers or the
+  program, nor an event's frame, reaches them, so what each machine fetches from the ROM is what the launch measured.
   It says what can happen, not that the kernel is reached: that is `reset_ok`, `setup_ok` and `rom_boot`, for a run left
   alone, with `code32_fires`, `far_fires` and `enter_fires` for the joins.
 - **The file.**  `rom` (`Fwl/RomFile.lean`) is a list of 65,536 bytes, and `rom/build.sh` has `fwlc --image` write it out: there is
   no assembler, linker or object file.  Proved (`Proofs/RomFile.lean`): the bytes each machine above runs are in it at the
   addresses it runs them at (`start_in`, `reset32_in`, `handlers_in`, `prog_in`); a call of a primitive in the compiled program is,
   in the file, a `call` to that primitive (`call_lands`), and the far jump has `fw_snp_entry`'s address (`jump_lands`); QEMU's
-  parsers find the footer (`rom_qemu`).  `whole_rom` is `whole` of a CPU that reads this file.
+  parsers find the footer (`rom_qemu`).  `whole_rom` is `whole` of a CPU that reads this file, with the ROM's bytes in memory
+  as at reset throughout.
 
   Assumed: Lean, its compiler and runtime included, which run `fwlc` and write the list to the file.  `test/rom.sh`: GNU as, ld and
   objcopy make the same file of the same parts.  GNU as also turns `rom/handlers.S` and `rom/start.S` into Lean lists
@@ -472,7 +476,8 @@ of them is `TouchOK`:
 - none is in the secrets page.  The firmware never loads a guest secret, so it has none to write
   to a shared page;
 - none is in the stack's pages (0x70000-0x7ffff) or the GHCB page (0x15000), which is what joins the
-  compiled program's two memories into the CPU's one (`Proofs/OneMemory.lean`).
+  compiled program's two memories into the CPU's one (`Proofs/OneMemory.lean`);
+- none is in the ROM's pages (4 GB - 64 KB to 4 GB), so the code stays as the launch put it (`Proofs/RomKept.lean`).
 
 `Acc m A P` (`Proofs/Touch.lean`) is "`m` touches only bytes in `A`", one lemma per construct and
 one per procedure; `Path` (`RomTouch.lean`) walks `rom-main`, where what may be touched grows as

@@ -3,6 +3,7 @@ import Snpfw.Proofs.Setup
 import Snpfw.Proofs.Gp32
 import Snpfw.Proofs.Events
 import Snpfw.Proofs.OneMemory
+import Snpfw.Proofs.RomKept
 
 /-!
 # From the reset vector to the kernel, whatever the host injects
@@ -619,10 +620,10 @@ def InKernel (mem0 : Nat → UInt8) (w : W) : Prop := ∃ c0 c, w = .prog c ∧ 
 registers and memory, the launch's CPUID page giving the C-bit's place (`hc`), the ROM holding Lean's bytes (`ok`): whatever the host
 answers, and whatever events it injects at whatever moments, at every moment after the CPU is at the first instruction of a
 kernel that the launch's hashes verify, with everything `Entered` says; or it is in the ROM, or stopped,
-and has handed nothing over. -/
+and has handed nothing over.  And the ROM's pages in memory are as they were at reset (`RomKept`): nothing has written them. -/
 theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
     (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (cr3 cr4 : UInt32) (efer : UInt64) {w : W}
-    (r : Run H (.low s cr3 cr4 efer) w) : InKernel s.mem w ∨ InRom s.mem w := by
+    (r : Run H (.low s cr3 cr4 efer) w) : (InKernel s.mem w ∨ InRom s.mem w) ∧ RomKept.RomKept s.mem w := by
   -- where the CPU can be
   have key : w = .off ∨ (∃ s' c3 c4 ef, w = .low s' c3 c4 ef ∧ Low H s cr3 cr4 efer s' c3 c4 ef) ∨
       (∃ c3 a, w = .high c3 a ∧ High H.E s.mem c3 a) ∨
@@ -643,6 +644,16 @@ theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s :
       · cases st with
         | off => exact .inl rfl
         | prog e => exact .inr (.inr (.inr ⟨m0, _, rfl, h, .step i e⟩))
+  -- the ROM's bytes
+  have kept : RomKept.RomKept s.mem w := by
+    rcases key with rfl | ⟨s', c3, c4, ef, rfl, -⟩ | ⟨c3, a, rfl, -⟩ | ⟨m0, m, rfl, h, i⟩
+    · trivial
+    · exact RomKept.kept_before r (fun _ h => nomatch h)
+    · exact RomKept.kept_before r (fun _ h => nomatch h)
+    · intro x hx
+      rw [RomKept.prog_rom ⟨h.rip.trans entry_at.symm, h.shared⟩ i hx]
+      exact h.mem x (.inr ⟨by omega, hx.2⟩)
+  refine ⟨?_, kept⟩
   rcases key with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, h, i⟩
   · exact .inr trivial
   · refine .inr ?_

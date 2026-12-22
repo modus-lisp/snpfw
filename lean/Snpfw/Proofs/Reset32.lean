@@ -242,9 +242,13 @@ theorem fill_ok {img : List Piece} {b : Nat} {cpu : Cpu} {P : S32 → Prop} {k0 
   | zero => intro _ _ _ hj; omega
   | succ j ih =>
     intro i s hij _ hs h0 h7 h1 h6 hm hk
-    refine Reaches32.at hs hbH hd0 ⟨_, .movMemR⟩ fun m hx => ?_
+    have ha0 : (UInt32.ofNat (base + 8 * i) + 0).toNat = base + 8 * i := by
+      rw [show (0 : UInt32) = UInt32.ofNat 0 from rfl, addr_add _ _ (by omega)]; rfl
+    have ha4 : (UInt32.ofNat (base + 8 * i) + sx8 4).toNat = base + 8 * i + 4 := by
+      rw [show sx8 4 = UInt32.ofNat 4 from rfl, addr_add _ _ (by omega)]
+    refine Reaches32.at hs hbH hd0 ⟨_, .movMemR (by simp only [h7, ha0]; omega)⟩ fun m hx => ?_
     cases hx
-    refine Reaches32.at (r := H + 2) rfl (by omega) hd1 ⟨_, .movMemR⟩ fun m hx => ?_
+    refine Reaches32.at (r := H + 2) rfl (by omega) hd1 ⟨_, .movMemR (by simp only [h7, ha4]; omega)⟩ fun m hx => ?_
     cases hx
     refine Reaches32.at (r := H + 5) rfl (by omega) hd2
       ⟨_, .alu (zf := false) (cf := false) (by decide)⟩ fun m hx => ?_
@@ -254,10 +258,6 @@ theorem fill_ok {img : List Piece} {b : Nat} {cpu : Cpu} {P : S32 → Prop} {k0 
     cases hx <;> try contradiction
     refine Reaches32.at (r := H + 13) rfl (by omega) hd4 ⟨_, .loop⟩ fun m hx => ?_
     cases hx
-    have ha0 : (UInt32.ofNat (base + 8 * i) + 0).toNat = base + 8 * i := by
-      rw [show (0 : UInt32) = UInt32.ofNat 0 from rfl, addr_add _ _ (by omega)]; rfl
-    have ha4 : (UInt32.ofNat (base + 8 * i) + sx8 4).toNat = base + 8 * i + 4 := by
-      rw [show sx8 4 = UInt32.ofNat 4 from rfl, addr_add _ _ (by omega)]
     have hmem := fill_step m0 F base e0 K E i hbase (by omega) h8
     simp only [upd32, Alu32.val, show (6 : Nat) ≠ 0 by decide, show (1 : Nat) ≠ 0 by decide,
       show (1 : Nat) ≠ 7 by decide, show (6 : Nat) ≠ 7 by decide, show (0 : Nat) ≠ 7 by decide,
@@ -374,8 +374,8 @@ theorem pt_ok {img rest : List Piece} {b A : Nat} {cpu : Cpu} {P : S32 → Prop}
         refine hcont _ rfl (by simp only [UInt8.reduceToNat, Nat.reduceMod, Nat.reduceSub, Nat.reduceMul, Nat.reduceAdd, Nat.reduceEqDiff, ↓reduceIte, upd32, Cc32.holds, g6]) ?_ gk
         rw [gm, show i + 1 = 512 by omega]
     have hs0 : s.eip = A + 171 := hs
-    st32 171, .movMemR
-    st32 173, .movMemR
+    st32 171, .movMemR (by show (s.reg 7 + _).toNat + 4 ≤ _; rw [h7]; first | (rw [ha0]; omega) | (rw [show sx8 (UInt8.toNat 4) = sx8 4 from rfl, ha4]; omega))
+    st32 173, .movMemR (by show (s.reg 7 + _).toNat + 4 ≤ _; rw [h7]; first | (rw [ha0]; omega) | (rw [show sx8 (UInt8.toNat 4) = sx8 4 from rfl, ha4]; omega))
     st32 176, .cmp
     st32 179, .jcc
     have hm1 : write32 (write32 s.mem (s.reg 7 + 0).toNat (s.reg 0)) (s.reg 7 + sx8 4).toNat (s.reg 6) =
@@ -389,7 +389,7 @@ theorem pt_ok {img rest : List Piece} {b A : Nat} {cpu : Cpu} {P : S32 → Prop}
         m.ctl = k0 → Reaches32 img b cpu P m := by
       intro m g eq0 eq7 eq3 eq6 gm hshr gk
       have hs0 : m.eip = A + 191 := g
-      st32 191, .movMemImm
+      st32 191, .movMemImm (by show (m.reg 7 + _).toNat + 4 ≤ _; rw [eq7, h7]; first | (rw [ha0]; omega) | (rw [show sx8 (UInt8.toNat 4) = sx8 4 from rfl, ha4]; omega))
       refine tail _ rfl (by rw [eq0, h0]) (by rw [eq7, h7]) (by rw [eq3, h3]) (by rw [eq6, h6]) ?_ gk
       simp only [UInt8.reduceToNat, Nat.reduceMod, Nat.reduceSub, Nat.reduceMul, Nat.reduceAdd, Nat.reduceEqDiff, ↓reduceIte, upd32, Cc32.holds]
       rw [gm, eq7, h7, ha4, write_tab _ _ _ _ (by omega) (by omega) (by omega), ← pt_step m0 F E i (by omega)]
@@ -510,9 +510,9 @@ theorem tail_run {img rest : List Piece} {b A : Nat} {cpu : Cpu} (hb : b ≤ A)
   st32 59, .movImm
   st32 64, .xorRR (zf := false) (cf := false)
   st32 66, .movImm
-  st32 71, .repStosd
-  st32 73, .movAbsImm
-  st32 83, .movAbsR
+  st32 71, .repStosd (by simp [upd32])
+  st32 73, .movAbsImm (by decide)
+  st32 83, .movAbsR (by decide)
   st32 89, .movImm
   st32 94, .movImm
   st32 99, .movImm
@@ -542,7 +542,7 @@ theorem tail_run {img rest : List Piece} {b A : Nat} {cpu : Cpu} (hb : b ≤ A)
   case ht2 => simp [sxI8]; omega
   case k2 =>
   intro m he h6 hmf hmk
-  st32 149, .movAbsImm
+  st32 149, .movAbsImm (by decide)
   st32 159, .movImm
   st32 164, .movImm
   st32 169, .xorRR (zf := false) (cf := false)

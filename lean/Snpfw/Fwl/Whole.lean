@@ -28,7 +28,8 @@ are no 64-bit gates: `gates64`); and in the program, an event and a call of one 
 in `rom/handlers.S` do what `Fwl/Inject.lean` and `Fwl/OneMem.lean` say, which is proved of their bytes
 (`event_ok`, `call_vmgexit`, `call_pvalidate`) for a stack pointer with room below it, as it has at every call (`InRom`, `Proofs/Whole.lean`).
 
-That the parts are in the ROM where these machines run them, with each other's addresses, is proved of the file: `Proofs/RomFile.lean`.
+That the parts are in the ROM where these machines run them, with each other's addresses, is proved of the file: `Proofs/RomFile.lean`;
+and that no step writes the ROM's pages, so they stay as at reset: `Proofs/RomKept.lean`.
 -/
 
 namespace Snpfw.Fwl.Whole

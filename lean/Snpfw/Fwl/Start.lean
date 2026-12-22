@@ -15,8 +15,8 @@ a 32-bit interrupt gate.  Descriptors and gates are read from the ROM's bytes.
 It is a function (`step`), and `none` where something is not modelled, or faults: a segment that is not
 present, of the wrong type, beyond the GDT's limit, whose accessed bit is clear (the CPU would write
 it); a stack access outside 0x1000-0xfffeffff (page 0 is not in the pages the launch validates,
-`page0_not_launched` in `Proofs/Start.lean`: under SEV-SNP an access there is a #VC; and a write to the ROM would
-not stick).  So a theorem that some steps give a state says that nothing on the way faults.
+`page0_not_launched` in `Proofs/Start.lean`: under SEV-SNP an access there is a #VC; and the ROM is never written:
+`Proofs/RomKept.lean`).  So a theorem that some steps give a state says that nothing on the way faults.
 What an instruction leaves undefined, or the code never looks at (the arithmetic flags but ZF, the high half of
 a pushed CS), is up to `o`, any function at all.
 

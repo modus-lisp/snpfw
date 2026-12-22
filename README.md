@@ -34,7 +34,8 @@ is proved in parts (`reset_ok`, `setup_ok`, `rom_boot`).
   the compiled program, and rules that join them. Each file lists its assumptions, and `docs/proofs.md` collects them.
 - **The statements**: what "match the hashes" and "a correct zero page" mean (`lean/Snpfw/Spec/`).
 - The compiled program runs on one memory, as the CPU does: that its data accesses never land in its own stack, which the
-  compiler's model keeps apart, is proved (`lean/Snpfw/Proofs/OneMemory.lean`).
+  compiler's model keeps apart, is proved (`lean/Snpfw/Proofs/OneMemory.lean`). So is that nothing writes the ROM's pages,
+  which under SEV-SNP are ordinary guest memory, so the code run is the code measured (`lean/Snpfw/Proofs/RomKept.lean`).
 
 Not covered at all: side channels, the kernel after it starts, and denial of service.
 

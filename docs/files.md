@@ -36,6 +36,7 @@ lean/Snpfw/Proofs/PrimCalls.lean  the two primitives' calls are the model's
 lean/Snpfw/Proofs/Setup.lean  fw_snp_entry does what it says, or the host refused and the guest ends
 lean/Snpfw/Fwl/OneMem.lean  the compiled program's machine with one memory, the stack in it (the CPU's)
 lean/Snpfw/Proofs/OneMemory.lean  it does what Fwl/Machine.lean's, with the stack apart, does (one_memory)
+lean/Snpfw/Proofs/RomKept.lean  no store of any of the four machines reaches the ROM's pages (RomKept)
 lean/Snpfw/Fwl/Whole.lean  the whole CPU, from the reset vector on: the four machines as one, with events
 lean/Snpfw/Proofs/Whole.lean  whole: whatever the host injects, in the ROM or in a verified kernel
 test/handlers.sh         those bytes are what it assembles to, the ROM has them, objdump reads them as Lean does

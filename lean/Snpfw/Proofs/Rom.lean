@@ -42,6 +42,9 @@ def ghcb_page : UInt64 := 0x15000
 /-- The compiled code's stack, 0x70000-0x7ffff: its pages, which no load or store of the firmware touches. -/
 def stack_pages : UInt64 := 0x70000
 
+/-- The ROM's pages, 4 GB - 64 KB to 4 GB, which hold the code: no load or store of the firmware touches them. -/
+def rom_pages : UInt64 := 0xFFFF0000
+
 /-- Anything outside the three shared areas is private. -/
 theorem private_of {s : St} (hsh : ∀ x, s.shared x = true → Region desc 4096 x ∨ Region bounce 0x10000 x ∨ Region ghcb_page 4096 x)
     (x : UInt64) (h1 : ¬ Region desc 4096 x) (h2 : ¬ Region bounce 0x10000 x)

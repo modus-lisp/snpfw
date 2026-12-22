@@ -15,7 +15,7 @@ that agrees with one satisfying `P`.  So the theorems about the model hold of th
 
 Here, as in the model, the stack is a memory of its own (`MX.stk`); for the ROM, `Proofs/OneMemory.lean`
 proves that this machine does what the CPU's, with one memory (`Fwl/OneMem.lean`), does.  Assumed: the
-image is read-only memory at `b`, and a primitive without a routine in the image (`vmgexit_msr`, `pvalidate`:
+image's bytes are at `b` and stay there (for the ROM, proved: `Proofs/RomKept.lean`), and a primitive without a routine in the image (`vmgexit_msr`, `pvalidate`:
 `rom/handlers.S`, called by `validate_pages`) behaves as `MExec.callSym` says, which is
 `Machine.lean`'s `Prim.vmgexitMsr` and `Prim.pvalidate` (proved of their bytes, on another machine:
 `Proofs/PrimCalls.lean`).  The other primitives, the hand-over

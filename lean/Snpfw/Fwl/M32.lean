@@ -8,16 +8,16 @@ import Snpfw.Fwl.Decode
 switch to long mode (CR4.PAE, CR3, EFER.LME, CR0.PG) and the far jump to `fw_entry`.  This is
 the machine it runs on: a decoder for the instruction forms it uses,
 written from the AMD64 manual's opcode tables (32-bit operand and address size, no prefixes
-but `F3` on `stos`), and what each does (`Exec32`).  The code is fetched from `img` (the ROM:
-read-only, apart from the RAM it writes); the RAM is `mem`, bytes at physical addresses.
+but `F3` on `stos`), and what each does (`Exec32`).  The code is fetched from `img` (the ROM's
+bytes; no store reaches them: `Exec32`); the RAM is `mem`, bytes at physical addresses.
 CPUID and RDMSR answer whatever the CPU (`Cpu`) answers, but for EFER, which is state here
 (`efer`, written by WRMSR), as are CR0, CR3 and CR4.  Reading SEV_STATUS may fault
 (`statusFaults`); `rom/start.S`'s #GP handler then makes it read 0, its frame changing only
 0x8ff0-0x8fff (proved of its bytes: `served_rdmsr` in `Proofs/Gp32.lean`).
 
-The direction flag is clear and interrupts are off (`start_ok` in `Proofs/Start.lean`).  Assumed: the
-addresses written stay below 4 GB, and turning paging on (CR0.PG) changes no fetch: the
-code runs on the identity map it built, which covers the ROM.
+The direction flag is clear and interrupts are off (`start_ok` in `Proofs/Start.lean`).  Assumed:
+turning paging on (CR0.PG) changes no fetch: the code runs on the identity map it built, which
+covers the ROM.
 -/
 
 namespace Snpfw.Fwl
@@ -289,7 +289,9 @@ def Cc32.holds : Cc32 → Bool → Bool → Bool
   | .ne, zf, _ => !zf
 
 /-- What one instruction does; `next` is the address after it.  Flags the code never reads
-after an instruction may be anything. -/
+after an instruction may be anything.  A store has a step only below the ROM (4 GB - 64 KB): the ROM's
+pages are memory too, and the proofs show every store the code makes is below them, so that what it
+fetches is what the launch put there. -/
 inductive Exec32 (cpu : Cpu) (next : Nat) : I32 → S32 → S32 → Prop where
   | xorRR {m d s zf cf} : Exec32 cpu next (.xorRR d s) m
       { m with eip := next, reg := upd32 m.reg d (m.reg d ^^^ m.reg s), zf := zf, cf := cf }
@@ -331,16 +333,16 @@ inductive Exec32 (cpu : Cpu) (next : Nat) : I32 → S32 → S32 → Prop where
       { m with eip := next, zf := m.reg r == imm, cf := decide (m.reg r < imm) }
   | shlCl {m r zf cf} : Exec32 cpu next (.shlCl r) m
       { m with eip := next, reg := upd32 m.reg r (m.reg r <<< (m.reg 1 &&& 31)), zf := zf, cf := cf }
-  | repStosd {m} : Exec32 cpu next .repStosd m
+  | repStosd {m} : (m.reg 7).toNat + 4 * (m.reg 1).toNat ≤ 0xFFFF0000 → Exec32 cpu next .repStosd m
       { m with eip := next, mem := stos m.mem (m.reg 7).toNat (m.reg 0) (m.reg 1).toNat,
                reg := upd32 (upd32 m.reg 7 (m.reg 7 + 4 * m.reg 1)) 1 0 }
-  | movAbsImm {m a imm} : Exec32 cpu next (.movAbsImm a imm) m
+  | movAbsImm {m a imm} : a + 4 ≤ 0xFFFF0000 → Exec32 cpu next (.movAbsImm a imm) m
       { m with eip := next, mem := write32 m.mem a imm }
-  | movAbsR {m a s} : Exec32 cpu next (.movAbsR a s) m
+  | movAbsR {m a s} : a + 4 ≤ 0xFFFF0000 → Exec32 cpu next (.movAbsR a s) m
       { m with eip := next, mem := write32 m.mem a (m.reg s) }
-  | movMemR {m base disp s} : Exec32 cpu next (.movMemR base disp s) m
+  | movMemR {m base disp s} : (m.reg base + disp).toNat + 4 ≤ 0xFFFF0000 → Exec32 cpu next (.movMemR base disp s) m
       { m with eip := next, mem := write32 m.mem (m.reg base + disp).toNat (m.reg s) }
-  | movMemImm {m base disp imm} : Exec32 cpu next (.movMemImm base disp imm) m
+  | movMemImm {m base disp imm} : (m.reg base + disp).toNat + 4 ≤ 0xFFFF0000 → Exec32 cpu next (.movMemImm base disp imm) m
       { m with eip := next, mem := write32 m.mem (m.reg base + disp).toNat imm }
   | jcc {m cc t} : Exec32 cpu next (.jcc cc t) m
       { m with eip := if cc.holds m.zf m.cf then t.toNat else next }
