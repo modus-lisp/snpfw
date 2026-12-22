@@ -416,10 +416,13 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
   And at every moment the ROM's bytes, 4 GB - 64 KB to 4 GB, which under SEV-SNP are guest memory like any other, are
   what they were at reset (`RomKept`, `Proofs/RomKept.lean`): no store of `rom/start.S`, `fw_reset32`, the handlers or the
   program, nor an event's frame, reaches them, so what each machine fetches from the ROM is what the launch measured.
-  It says what can happen, not that the kernel is reached: that is `reset_ok`, `setup_ok` and `rom_boot`, for a run left
-  alone, with `code32_fires`, `far_fires` and `enter_fires` for the joins; and for the program on the one memory,
-  `rom_entry_one` (`Proofs/OneReach.lean`): that machine has a step wherever the two-memory one has (`rexec_of`), so every
-  run of it from `fw_entry` enters the kernel or stops, as `rom_entry_machine` says of the two-memory one.
+  It says what can happen, not that the kernel is reached.  `boots` (`Proofs/Boots.lean`; `boots_rom` of the file) does:
+  every run of the same CPU in which the host injects no event and does not stop it (`Calm`), whatever it answers, reaches
+  the first instruction of a kernel entered as `Entered` says, or stops for good at one of three refusals (`Halted`):
+  `fw_reset32`'s `hlt` when the CPUID page gives no C-bit, the handlers' halt when the host refuses the GHCB set-up, or the
+  program's stop.  It joins `start_ok`, `entry_full` (whose `Reaches32` now also says that under SEV-SNP no state on the way
+  is at a CPUID, which the whole machine has no step for), `setup_ok` and `rom_entry_one` (`Proofs/OneReach.lean`: the
+  one-memory machine has a step wherever the two-memory one has, `rexec_of`, so it too gets where `rom_entry_machine` says).
 - **The file.**  `rom` (`Fwl/RomFile.lean`) is a list of 65,536 bytes, and `rom/build.sh` has `fwlc --image` write it out: there is
   no assembler, linker or object file.  Proved (`Proofs/RomFile.lean`): the bytes each machine above runs are in it at the
   addresses it runs them at (`start_in`, `reset32_in`, `handlers_in`, `prog_in`); a call of a primitive in the compiled program is,

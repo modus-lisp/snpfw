@@ -32,6 +32,9 @@ structure Cpu where
 /-- What RDMSR of SEV_STATUS leaves in EDX:EAX: the MSR, or 0 from `rom/start.S`'s #GP handler. -/
 def Cpu.status (cpu : Cpu) : UInt64 := if cpu.statusFaults then 0 else cpu.msr 0xC0010131
 
+/-- SEV_STATUS says SEV-SNP (bits 0-2: SEV, SEV-ES, SNP). -/
+def Cpu.Snp (cpu : Cpu) : Prop := cpu.status.toUInt32 &&& 7 = 7
+
 inductive Alu32 where
   | add | or | and | sub | cmp
   deriving DecidableEq, Repr
@@ -356,10 +359,12 @@ def Step32 (img : List Piece) (b : Nat) (cpu : Cpu) (m m' : S32) : Prop :=
   ∃ i len, b ≤ m.eip ∧ decode32 m.eip (img.drop (m.eip - b)) = some (i, len) ∧
     Exec32 cpu (m.eip + len) i m m'
 
-/-- Every run from `m` reaches `P`. -/
+/-- Every run from `m` reaches `P`; and under SEV-SNP, where a CPUID is a #VC that nothing handles, none on the way
+is at a CPUID. -/
 inductive Reaches32 (img : List Piece) (b : Nat) (cpu : Cpu) (P : S32 → Prop) : S32 → Prop where
   | done {m} : P m → Reaches32 img b cpu P m
-  | step {m} : (∃ m', Step32 img b cpu m m') → (∀ m', Step32 img b cpu m m' → Reaches32 img b cpu P m') →
+  | step {m} : (cpu.Snp → ∀ len, decode32 m.eip (img.drop (m.eip - b)) ≠ some (.cpuid, len)) →
+      (∃ m', Step32 img b cpu m m') → (∀ m', Step32 img b cpu m m' → Reaches32 img b cpu P m') →
       Reaches32 img b cpu P m
 
 theorem Reaches32.trans {img : List Piece} {b : Nat} {cpu : Cpu} {P Q : S32 → Prop} {m : S32}
@@ -367,7 +372,7 @@ theorem Reaches32.trans {img : List Piece} {b : Nat} {cpu : Cpu} {P Q : S32 → 
     Reaches32 img b cpu Q m := by
   induction h with
   | done hp => exact hq _ hp
-  | step he _ ih => exact .step he ih
+  | step hc he _ ih => exact .step hc he ih
 
 theorem Reaches32.mono {img : List Piece} {b : Nat} {cpu : Cpu} {P Q : S32 → Prop} {m : S32}
     (h : Reaches32 img b cpu P m) (hpq : ∀ m', P m' → Q m') : Reaches32 img b cpu Q m :=
@@ -378,10 +383,12 @@ theorem Reaches32.at {img : List Piece} {b : Nat} {cpu : Cpu} {P : S32 → Prop}
     {i : I32} {len : Nat} (hr : m.eip = r) (hb : b ≤ r)
     (hd : decode32 r (img.drop (r - b)) = some (i, len))
     (hex : ∃ m', Exec32 cpu (r + len) i m m')
-    (h : ∀ m', Exec32 cpu (r + len) i m m' → Reaches32 img b cpu P m') : Reaches32 img b cpu P m := by
+    (h : ∀ m', Exec32 cpu (r + len) i m m' → Reaches32 img b cpu P m')
+    (hc : i = .cpuid → ¬ cpu.Snp := by intro e; cases e) : Reaches32 img b cpu P m := by
   subst hr
   obtain ⟨m', hm⟩ := hex
-  refine .step ⟨m', i, len, hb, hd, hm⟩ fun m'' ⟨i', len', _, hd', hm'⟩ => ?_
+  refine .step (fun hs l hl => hc (by rw [hd] at hl; cases hl; rfl) hs) ⟨m', i, len, hb, hd, hm⟩
+    fun m'' ⟨i', len', _, hd', hm'⟩ => ?_
   rw [hd] at hd'; cases hd'
   exact h _ hm'
 

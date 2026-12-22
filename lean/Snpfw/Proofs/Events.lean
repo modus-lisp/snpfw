@@ -208,12 +208,12 @@ theorem runs32_end {img rest : List Piece} {b A : Nat} {cpu : Cpu} {P : S32 → 
     cases hs
     cases hm with
     | done h => exact h
-    | step h _ => obtain ⟨_, h⟩ := h; exact absurd h (no_step hb himg (.inr he))
+    | step _ h _ => obtain ⟨_, h⟩ := h; exact absurd h (no_step hb himg (.inr he))
   | stop => cases hs
   | step _ h1 _ ih =>
     cases hm with
     | done h => exact absurd h1 (no_step hb himg (hP _ h))
-    | step _ hall => exact ih (hall _ h1) hs
+    | step _ _ hall => exact ih (hall _ h1) hs
   | gp h0 _ hr _ =>
     rcases (faked_gp hb himg _ rfl rfl).runs hr with e | ⟨m1, e, hc⟩
     · rw [hs] at e; cases e

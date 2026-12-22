@@ -43,6 +43,12 @@ macro "st32" k:term "," ex:term : tactic => `(tactic|
   (refine Reaches32.at (r := A + $k) (by first | assumption | rfl | omega | (simp only; omega)) (by omega)
     (by rw [drop32 hb himg $k (by decide)]; rfl) ⟨_, $ex⟩ fun m hx => ?_; cases hx <;> try contradiction))
 
+set_option hygiene false in
+/-- `st32` at a CPUID, which is not reached under SEV-SNP (`hns`). -/
+macro "st32c" k:term "," ex:term : tactic => `(tactic|
+  (refine Reaches32.at (r := A + $k) (by first | assumption | rfl | omega | (simp only; omega)) (by omega)
+    (by rw [drop32 hb himg $k (by decide)]; rfl) ⟨_, $ex⟩ (fun m hx => ?_) (hc := fun _ => hns); cases hx <;> try contradiction))
+
 /-- A conditional jump: either way. -/
 theorem br {img : List Piece} {b : Nat} {cpu : Cpu} {P : S32 → Prop} {m : S32} {c : Bool}
     {t : Int} {a n : Nat} (ht : t.toNat = a)
@@ -54,9 +60,9 @@ theorem br {img : List Piece} {b : Nat} {cpu : Cpu} {P : S32 → Prop} {m : S32}
   · rw [ht]; exact hT rfl
 
 set_option maxRecDepth 20000 in
-/-- **SEV detection.** -/
+/-- **SEV detection**, by CPUID: not under SEV-SNP (`hns`), where a CPUID is a #VC. -/
 theorem detect_ok {img rest : List Piece} {b A : Nat} {cpu : Cpu} {P : S32 → Prop} (hb : b ≤ A)
-    (himg : img.drop (A - b) = reset32 ++ rest) (s : S32) (hs : s.eip = A)
+    (himg : img.drop (A - b) = reset32 ++ rest) (hns : ¬ cpu.Snp) (s : S32) (hs : s.eip = A)
     (h : ∀ m : S32, m.eip = A + 59 → m.reg 6 = sevMask cpu (s.reg 1) →
       (∀ x, ¬ (0x8ff0 ≤ x ∧ x < 0x9000) → m.mem x = s.mem x) →
       m.ctl = s.ctl → Reaches32 img b cpu P m) :
@@ -64,7 +70,7 @@ theorem detect_ok {img rest : List Piece} {b A : Nat} {cpu : Cpu} {P : S32 → P
   have hs0 : s.eip = A + 0 := by simpa using hs
   st32 0, .xorRR (zf := false) (cf := false)
   st32 2, .movImm
-  st32 7, .cpuid
+  st32c 7, .cpuid
   st32 9, .cmp
   st32 14, .jcc
   refine br (a := A + 59) (by simp [sxI8]; omega) (fun hc => h _ rfl ?_ (fun _ _ => rfl) rfl) (fun hc => ?_)
@@ -72,7 +78,7 @@ theorem detect_ok {img rest : List Piece} {b A : Nat} {cpu : Cpu} {P : S32 → P
     simp [sevMask, upd32, hc]
   simp [Cc32.holds, upd32] at hc
   st32 16, .movImm
-  st32 21, .cpuid
+  st32c 21, .cpuid
   st32 23, .btImm
   st32 27, .jcc
   refine br (a := A + 59) (by simp [sxI8]; omega) (fun hc1 => h _ rfl ?_ (fun _ _ => rfl) rfl) (fun hc1 => ?_)
@@ -587,12 +593,12 @@ theorem tail_run {img rest : List Piece} {b A : Nat} {cpu : Cpu} (hb : b ≤ A)
 /-- **The 32-bit code.**  From its first byte, every run gets to the `ljmp` at 257 with paging
 set up, ESI the C-bit's high dword (`sevMask`) and the tables in memory, the rest of memory as it was. -/
 theorem reset32_run {img rest : List Piece} {b A : Nat} {cpu : Cpu} (hb : b ≤ A)
-    (himg : img.drop (A - b) = reset32 ++ rest) (s : S32) (hs : s.eip = A) :
+    (himg : img.drop (A - b) = reset32 ++ rest) (hns : ¬ cpu.Snp) (s : S32) (hs : s.eip = A) :
     Reaches32 img b cpu (fun m => m.eip = A + 257 ∧ m.reg 6 = sevMask cpu (s.reg 1) ∧
       m.mem = tabMem s.mem (tables (sevMask cpu (s.reg 1))) ∧
       m.cr0 = s.cr0 ||| 0x80000000 ∧ m.cr3 = 0x1000 ∧ m.cr4 = s.cr4 ||| 0x20 ∧
       m.efer = s.efer ||| 0x100) s :=
-  detect_ok hb himg s hs fun m hm hm6 hmm hmk => tail_run hb himg s _ m hm hm6 hmm hmk
+  detect_ok hb himg hns s hs fun m hm hm6 hmm hmk => tail_run hb himg s _ m hm hm6 hmm hmk
 
 set_option maxRecDepth 20000 in
 /-- **The 32-bit code, proved.**  From its first byte, every run of `fw_reset32` gets to its
@@ -600,7 +606,7 @@ set_option maxRecDepth 20000 in
 `PageTables.entry` for that C-bit, memory outside the tables as it was, CR3 = 0x1000, and
 CR4.PAE, EFER.LME and CR0.PG set with their other bits as they were. -/
 theorem reset32_ok {img rest : List Piece} {b A : Nat} {cpu : Cpu} (hb : b ≤ A)
-    (himg : img.drop (A - b) = reset32 ++ rest) (s : S32) (hs : s.eip = A) :
+    (himg : img.drop (A - b) = reset32 ++ rest) (hns : ¬ cpu.Snp) (s : S32) (hs : s.eip = A) :
     Reaches32 img b cpu (fun m => m.eip = A + 257 ∧
       decode32 m.eip (img.drop (m.eip - b)) = some (.ljmp 0x10 "fw_snp_entry", 7) ∧
       m.reg 6 = sevMask cpu (s.reg 1) ∧
@@ -609,7 +615,7 @@ theorem reset32_ok {img rest : List Piece} {b A : Nat} {cpu : Cpu} (hb : b ≤ A
       (∀ x, x < 0x1000 ∨ 0x9000 ≤ x → m.mem x = s.mem x) ∧
       m.cr3 = 0x1000 ∧ m.cr4 = s.cr4 ||| 0x20 ∧ m.efer = s.efer ||| 0x100 ∧
       m.cr0 = s.cr0 ||| 0x80000000) s := by
-  refine (reset32_run hb himg s hs).mono fun m ⟨he, h6, hm, hc0, hc3, hc4, hef⟩ =>
+  refine (reset32_run hb himg hns s hs).mono fun m ⟨he, h6, hm, hc0, hc3, hc4, hef⟩ =>
     ⟨he, ?_, h6, fun a h1 h2 h8 => ?_, fun x hx => ?_, hc3, hc4, hef, hc0⟩
   · rw [he, drop32 hb himg 257 (by decide)]; rfl
   · rw [hm, word_tab _ _ _ h1 (by omega) h8]; exact tables_ok _ a h1 h2 h8

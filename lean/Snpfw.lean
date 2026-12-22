@@ -74,6 +74,7 @@ import Snpfw.Fwl.Whole
 import Snpfw.Proofs.OneMemory
 import Snpfw.Proofs.RomKept
 import Snpfw.Proofs.OneReach
+import Snpfw.Proofs.Boots
 import Snpfw.Proofs.Whole
 import Snpfw.Fwl.RomFile
 import Snpfw.Proofs.RomFile

@@ -365,7 +365,9 @@ memory of its own, does what the one-memory machine does (`Proofs/OneMemory.lean
 four parts or of an event's delivery, reach the ROM's pages, which under SEV-SNP are guest memory: `whole` also says that at
 every moment they hold what they held at reset, the bytes the launch measured (`Proofs/RomKept.lean`).  And the one-memory
 machine is not stuck where the other runs: it has a step wherever that one has, so every run of it from `fw_entry`
-enters the kernel or stops (`rom_entry_one`, `Proofs/OneReach.lean`).
+enters the kernel or stops (`rom_entry_one`, `Proofs/OneReach.lean`).  With that, `boots` (`Proofs/Boots.lean`): every run of
+the whole CPU in which the host injects nothing and does not stop it reaches the verified kernel or one of the firmware's
+three refusals.
 
 **The owner's side, in our own code.**  `rom/verify.lisp` computes the measurement to expect and checks the report's signature with
 `cl-sev-snp` (pure Common Lisp).  `snp-launch-test.sh` runs it on a Modus binary that was itself built in an attested SEV-SNP guest and

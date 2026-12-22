@@ -321,11 +321,10 @@ theorem rom_qemu : Spec.OvmfTable.hashArea (rom.getD · 0) 0x10000 = some (0x120
     rw [show romAddr + footerOff + i - romAddr = footerOff + i by omega] at this
     rw [this, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl
 
-/-- **From the reset vector to the kernel**, of a CPU that reads this file (`Whole.whole`). -/
-theorem whole_rom {H : Hw} (hr : Reads H.E) (hs : H.E.status = H.cpu.status) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
-    (hc : ∀ M, Snp32.snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (cr3 cr4 : UInt32) (efer : UInt64) {w : W}
-    (r : Run H (.low s cr3 cr4 efer) w) : (Whole.InKernel s.mem w ∨ Whole.InRom s.mem w) ∧ RomKept.RomKept s.mem w := by
-  refine Whole.whole (env_ok hr ?_) h7 h0 hc cr3 cr4 efer r
+/-- The 64-bit machine of a CPU under SEV-SNP that reads this file. -/
+theorem env_snp {H : Hw} (hr : Reads H.E) (hs : H.E.status = H.cpu.status) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) :
+    H.E.Ok := by
+  refine env_ok hr ?_
   rw [hs]
   have h := congrArg (fun x : UInt32 => x &&& 4) h7
   simp only [UInt32.and_assoc, show (7 : UInt32) &&& 4 = 4 from rfl] at h
@@ -337,5 +336,11 @@ theorem whole_rom {H : Hw} (hr : Reads H.E) (hs : H.E.status = H.cpu.status) (h7
   have h2 : (H.cpu.status &&& 4).toNat ≤ 4 := by rw [UInt64.toNat_and]; exact Nat.and_le_right
   rw [UInt64.toNat_toUInt32, Nat.mod_eq_of_lt (by omega)] at h1
   exact h1
+
+/-- **From the reset vector to the kernel**, of a CPU that reads this file (`Whole.whole`). -/
+theorem whole_rom {H : Hw} (hr : Reads H.E) (hs : H.E.status = H.cpu.status) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
+    (hc : ∀ M, Snp32.snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (cr3 cr4 : UInt32) (efer : UInt64) {w : W}
+    (r : Run H (.low s cr3 cr4 efer) w) : (Whole.InKernel s.mem w ∨ Whole.InRom s.mem w) ∧ RomKept.RomKept s.mem w :=
+  Whole.whole (env_snp hr hs h7) h7 h0 hc cr3 cr4 efer r
 
 end Snpfw.Proofs.RomFile

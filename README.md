@@ -23,8 +23,10 @@ host answer anything it likes and inject any exception at any moment. Then at ev
 Along the way, no page is validated twice, the firmware touches only private, validated memory (apart from the two buffers it
 shares with the host), and it never reads the secrets page.
 
-It says what can happen, not that every boot succeeds. A host can always stop a guest. That an undisturbed boot gets to the kernel
-is proved in parts (`reset_ok`, `setup_ok`, `rom_boot`).
+It says what can happen, not that every boot succeeds. A host can always stop a guest. That an undisturbed boot gets there is
+`boots_rom` (`lean/Snpfw/Proofs/Boots.lean`): if the host injects no event and does not stop the CPU, whatever it answers, every
+run reaches that kernel's first instruction, or stops for good at one of the firmware's three refusals (no C-bit in the CPUID
+page, the GHCB set-up refused, or a check failed, said on COM1).
 
 ## What you have to trust
 

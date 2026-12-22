@@ -241,7 +241,8 @@ theorem entry_ok {img rest : List Piece} {b A : Nat} {cpu : Cpu} (hb : b ≤ A)
     simp only [Cc32.holds, status_val, Alu32.val, sx8, Nat.reduceLT, ↓reduceIte, Bool.not_eq_false',
       decide_eq_true_eq] at hc
     st32 281, .jmp
-    refine detect_ok hb himg _ (by simp [sextI]; omega) fun m hm hm6 hmm hmk => ?_
+    refine detect_ok hb himg (fun h => by unfold Cpu.Snp at h; have hc' : cpu.status.toUInt32 &&& 7 < 2 := hc; rw [h] at hc'; exact absurd hc' (by decide)) _
+      (by simp [sextI]; omega) fun m hm hm6 hmm hmk => ?_
     refine (tail_run hb himg s _ m hm hm6 (fun x hx => (hmm x hx).trans (hwin x hx)) hmk).mono
       fun m' h => Or.inr ⟨_, ?_, h⟩
     rw [entryMask, if_pos (by exact hc)]

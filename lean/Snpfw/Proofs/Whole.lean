@@ -16,8 +16,7 @@ event at any moment, is one of two:
 * it runs the ROM's own instructions, or has stopped, and nothing has been handed over.
 
 So the host's events can stop the boot, and can do nothing else.  It is a statement about every run; that a run left alone does
-get there is `reset_ok`, `setup_ok` and `rom_boot` (for the program on the one memory, `rom_entry_one` in
-`Proofs/OneReach.lean`), and that the rules which join the machines do fire, `code32_fires`, `far_fires` and `enter_fires`.
+get there is `boots` (`Proofs/Boots.lean`).
 -/
 
 namespace Snpfw.Proofs.Whole
@@ -116,13 +115,13 @@ theorem in_code {cpu : Cpu} {P : S32 → Prop} {m0 : S32} {t : IState32} (hP : �
     intro m e; cases e
     cases hm with
     | done h => rcases hP _ h with h | h <;> omega
-    | step h _ => obtain ⟨_, i, len, hb, hd, _⟩ := h; exact inside hb hd
+    | step _ h _ => obtain ⟨_, i, len, hb, hd, _⟩ := h; exact inside hb hd
   | stop => intro m e; cases e
   | step _ h1 _ ih =>
     intro m e
     cases hm with
     | done h => exact absurd h1 (no_step (Nat.le_refl _) img_self (hP _ h))
-    | step _ hall => exact ih (hall _ h1) m e
+    | step _ _ hall => exact ih (hall _ h1) m e
   | gp h0 _ hr _ =>
     intro m e
     rcases (faked_gp (Nat.le_refl _) img_self _ rfl rfl).runs hr with e' | ⟨m1, e', hc⟩
