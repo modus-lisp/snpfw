@@ -60,26 +60,26 @@ theorem r_mov {d s : Reg} (hc : c[x.pc]? = some (.mov d s))
     (h : Reaches c P { x with pc := x.pc + 1, reg := upd x.reg d (x.reg s) }) : Reaches c P x :=
   Reaches.one hc ⟨_, .mov⟩ fun y hy => by cases hy; exact h
 
-theorem r_load {d : Reg} {disp : UInt64} (hc : c[x.pc]? = some (.load d disp))
+theorem r_load {d : Reg} {disp : UInt64} (hc : c[x.pc]? = some (.load d disp)) (hs : InStk (x.reg .rbp + disp))
     (h : Reaches c P { x with pc := x.pc + 1, reg := upd x.reg d (x.stk (x.reg .rbp + disp)) }) :
     Reaches c P x :=
-  Reaches.one hc ⟨_, .load⟩ fun y hy => by cases hy; exact h
+  Reaches.one hc ⟨_, .load hs⟩ fun y hy => by cases hy; exact h
 
-theorem r_store {disp : UInt64} {s : Reg} (hc : c[x.pc]? = some (.store disp s))
+theorem r_store {disp : UInt64} {s : Reg} (hc : c[x.pc]? = some (.store disp s)) (hs : InStk (x.reg .rbp + disp))
     (h : Reaches c P { x with pc := x.pc + 1, stk := updS x.stk (x.reg .rbp + disp) (x.reg s) }) :
     Reaches c P x :=
-  Reaches.one hc ⟨_, .store⟩ fun y hy => by cases hy; exact h
+  Reaches.one hc ⟨_, .store hs⟩ fun y hy => by cases hy; exact h
 
-theorem r_push {s : Reg} (hc : c[x.pc]? = some (.push s)) (hs : s ≠ .rsp)
+theorem r_push {s : Reg} (hc : c[x.pc]? = some (.push s)) (hs : s ≠ .rsp) (hk : InStk (x.reg .rsp - 8))
     (h : Reaches c P { x with pc := x.pc + 1, reg := upd x.reg .rsp (x.reg .rsp - 8),
                               stk := updS x.stk (x.reg .rsp - 8) (x.reg s) }) : Reaches c P x :=
-  Reaches.one hc ⟨_, .push hs⟩ fun y hy => by cases hy; exact h
+  Reaches.one hc ⟨_, .push hs hk⟩ fun y hy => by cases hy; exact h
 
-theorem r_pop {d : Reg} (hc : c[x.pc]? = some (.pop d)) (hd : d ≠ .rsp)
+theorem r_pop {d : Reg} (hc : c[x.pc]? = some (.pop d)) (hd : d ≠ .rsp) (hk : InStk (x.reg .rsp))
     (h : Reaches c P { x with pc := x.pc + 1,
                               reg := upd (upd x.reg .rsp (x.reg .rsp + 8)) d (x.stk (x.reg .rsp)) }) :
     Reaches c P x :=
-  Reaches.one hc ⟨_, .pop hd⟩ fun y hy => by cases hy; exact h
+  Reaches.one hc ⟨_, .pop hd hk⟩ fun y hy => by cases hy; exact h
 
 theorem r_alu {op : BinOp} (hc : c[x.pc]? = some (.alu op))
     (h : ∀ zf cf, Reaches c P
@@ -153,17 +153,17 @@ theorem r_jae {off : Int} (hc : c[x.pc]? = some (.jae off))
     · have := h1 hz; simp only [hz, Bool.false_eq_true, ↓reduceIte] at this ⊢; exact this
     · have := h2 hz; simp only [hz, ↓reduceIte] at this ⊢; exact this
 
-theorem r_cmpMem {disp : UInt64} (hc : c[x.pc]? = some (.cmpMem disp))
+theorem r_cmpMem {disp : UInt64} (hc : c[x.pc]? = some (.cmpMem disp)) (hs : InStk (x.reg .rbp + disp))
     (h : Reaches c P { x with pc := x.pc + 1, zf := x.reg .rax == x.stk (x.reg .rbp + disp),
                               cf := decide (x.reg .rax < x.stk (x.reg .rbp + disp)) }) :
     Reaches c P x :=
-  Reaches.one hc ⟨_, .cmpMem⟩ fun y hy => by cases hy; exact h
+  Reaches.one hc ⟨_, .cmpMem hs⟩ fun y hy => by cases hy; exact h
 
-theorem r_incMem {disp : UInt64} (hc : c[x.pc]? = some (.incMem disp))
+theorem r_incMem {disp : UInt64} (hc : c[x.pc]? = some (.incMem disp)) (hs : InStk (x.reg .rbp + disp))
     (h : ∀ zf cf, Reaches c P
       { x with pc := x.pc + 1, stk := updS x.stk (x.reg .rbp + disp) (x.stk (x.reg .rbp + disp) + 1),
                zf := zf, cf := cf }) : Reaches c P x :=
-  Reaches.one hc ⟨_, .incMem (zf := false) (cf := false)⟩ fun y hy => by cases hy; exact h _ _
+  Reaches.one hc ⟨_, .incMem (zf := false) (cf := false) hs⟩ fun y hy => by cases hy; exact h _ _
 
 theorem r_callPrim {p : PrimOp} {v : UInt64} {s' : St} (hc : c[x.pc]? = some (.callPrim p))
     (h8 : Room 1 (x.reg .rsp)) (hrun : p.run (argRegs.map x.reg) x.st = .ok v s')
@@ -181,11 +181,11 @@ theorem r_callPrim {p : PrimOp} {v : UInt64} {s' : St} (hc : c[x.pc]? = some (.c
       rw [hrun] at hrun'; cases hrun'
       exact h _ _ _ _ h1 h2 h3
 
-theorem r_callProc {t : Nat} (hc : c[x.pc]? = some (.callProc t))
+theorem r_callProc {t : Nat} (hc : c[x.pc]? = some (.callProc t)) (hk : InStk (x.reg .rsp - 8))
     (h : Reaches c P { x with pc := t, reg := upd x.reg .rsp (x.reg .rsp - 8),
                               stk := updS x.stk (x.reg .rsp - 8) (AddrMap.ra (x.pc + 1)) }) :
     Reaches c P x :=
-  Reaches.one hc ⟨_, .callProc⟩ fun y hy => by cases hy; exact h
+  Reaches.one hc ⟨_, .callProc hk⟩ fun y hy => by cases hy; exact h
 
 theorem r_cmpImm {n : UInt64} (hc : c[x.pc]? = some (.cmpImm n))
     (h : Reaches c P { x with pc := x.pc + 1, zf := x.reg .rax == n, cf := decide (x.reg .rax < n) }) :
@@ -199,10 +199,10 @@ theorem r_loadTab {name : String} {t : List UInt64} (hc : c[x.pc]? = some (.load
     Reaches c P x :=
   Reaches.one hc ⟨_, .loadTab (w := 0) hr⟩ fun y hy => by cases hy; exact h _
 
-theorem r_ret (hc : c[x.pc]? = some .ret)
+theorem r_ret (hc : c[x.pc]? = some .ret) (hk : InStk (x.reg .rsp))
     (h : Reaches c P { x with pc := AddrMap.dec (x.stk (x.reg .rsp)), reg := upd x.reg .rsp (x.reg .rsp + 8) }) :
     Reaches c P x :=
-  Reaches.one hc ⟨_, .ret⟩ fun y hy => by cases hy; exact h
+  Reaches.one hc ⟨_, .ret hk⟩ fun y hy => by cases hy; exact h
 end
 
 /-! ## Addresses on the stack -/
@@ -226,6 +226,36 @@ theorem sub8 (R : UInt64) (m : Nat) : R - UInt64.ofNat m - 8 = R - UInt64.ofNat 
 theorem add8 (R : UInt64) (m : Nat) : R - UInt64.ofNat (m + 8) + 8 = R - UInt64.ofNat m := by
   rw [UInt64.ofNat_add]; grind
 
+/-- `R` is an aligned address in the stack's pages with `k` words of them below it. -/
+abbrev StkTop (k : Nat) (R : UInt64) : Prop := 0x71000 + 8 * k ≤ R.toNat ∧ R.toNat ≤ 0x80000 ∧ R.toNat % 8 = 0
+
+theorem stk_sub {k m : Nat} {R : UInt64} (h : StkTop k R) (hm : 1 ≤ m) (hmk : m ≤ k) :
+    InStk (R - UInt64.ofNat (8 * m)) := by
+  rw [InStk, sub_toNat _ _ (by omega)]; omega
+
+theorem stk_sub8 {k : Nat} {R : UInt64} (h : StkTop k R) (hk : 1 ≤ k) : InStk (R - 8) := by
+  have := stk_sub h (Nat.le_refl 1) hk; simpa using this
+
+theorem StkTop.down {k : Nat} {R : UInt64} (h : StkTop (k + 1) R) : StkTop k (R - 8) := by
+  have e : (R - 8).toNat = R.toNat - 8 := sub_toNat R 8 (by omega)
+  unfold StkTop; rw [e]; omega
+
+theorem StkTop.mono {k j : Nat} {R : UInt64} (h : StkTop k R) (hj : j ≤ k) : StkTop j R := by
+  unfold StkTop at *; omega
+
+theorem room_top {k : Nat} {R : UInt64} (h : Room k R) : StkTop k R := by
+  unfold Room at h; unfold StkTop; omega
+
+theorem room_sub8 {R : UInt64} (h : Room 1 R) : InStk (R - 8) := stk_sub8 (room_top h) (Nat.le_refl 1)
+
+theorem room_sub16 {R : UInt64} (h : Room 1 R) : InStk (R - 8 - 8) := by
+  unfold Room at h
+  have e : (R - 8).toNat = R.toNat - 8 := sub_toNat R 8 (by omega)
+  have e2 : (R - 8 - 8).toNat = R.toNat - 16 := by
+    show (R - 8 - UInt64.ofNat 8).toNat = _
+    rw [sub_toNat (R - 8) 8 (by omega), e]; omega
+  rw [InStk, e2]; omega
+
 /-! ## The frame -/
 
 /-- The machine holds the frame at `bp` for the variables `ctx` (slots up to `n` of `F`), with
@@ -236,6 +266,8 @@ structure Inv (ctx : Ctx) (n F : Nat) (ρ : Env) (bp : UInt64) (x : X) : Prop wh
   unbound : ∀ y, ctx.lookup y = none → ρ y = 0
   geom : (x.reg .rsp).toNat + 8 * F ≤ bp.toNat
   nF : n ≤ F
+  /-- the frame is in the ROM's stack pages, its slots aligned -/
+  frame : 0x71000 + 8 * F ≤ bp.toNat ∧ bp.toNat ≤ 0x80000 ∧ bp.toNat % 8 = 0
 
 /-- From `x` to `y`, the stack at and above `x`'s RSP is unchanged, but for the slots above
 `n`. -/
@@ -245,9 +277,9 @@ def Keep (n F : Nat) (bp : UInt64) (x y : X) : Prop :=
 theorem Keep.refl {n F bp} (x : X) : Keep n F bp x x := fun _ _ _ => rfl
 
 /-- Halted by `fail`: at the call of `fw_prim_fail`, with the code in RDI and the state the
-semantics fails with. -/
+semantics fails with; the call's return address goes to a word of the stack. -/
 def Halted (c : Array Instr) (e : UInt64) (s : St) (y : X) : Prop :=
-  c[y.pc]? = some .callFail ∧ y.reg .rdi = e ∧ y.st = s
+  c[y.pc]? = some .callFail ∧ y.reg .rdi = e ∧ y.st = s ∧ InStk (y.reg .rsp - 8)
 
 /-- ... and of arguments put in slots `n+1`, .... -/
 def PostS (c : Array Instr) (r : EStateM.Result UInt64 St (List UInt64)) (len n F : Nat) (bp : UInt64) (x y : X) : Prop :=
@@ -368,7 +400,7 @@ theorem take_succ_mem {k : Nat} (hk : k < 6) {r : Reg} (h : r ∉ argRegs.take (
 
 theorem pops_ok {c : Array Instr} {P : X → Prop} (vs : List UInt64) (R : UInt64) :
     ∀ (k : Nat) (x : X), k ≤ 6 → Seg c x.pc (popArgs k) →
-    x.reg .rsp = R - UInt64.ofNat (8 * k) → 8 * k ≤ R.toNat →
+    x.reg .rsp = R - UInt64.ofNat (8 * k) → 8 * k ≤ R.toNat → StkTop k R →
     (∀ i, i < k → x.stk (R - UInt64.ofNat (8 * (i + 1))) = vs.getD i 0) →
     (∀ y : X, y.pc = x.pc + k → y.reg .rsp = R → (∀ i, i < k → y.reg (argRegs.getD i .rax) = vs.getD i 0) →
       (∀ r, r ∉ argRegs.take k → r ≠ .rsp → y.reg r = x.reg r) → y.stk = x.stk → y.st = x.st →
@@ -377,16 +409,16 @@ theorem pops_ok {c : Array Instr} {P : X → Prop} (vs : List UInt64) (R : UInt6
   intro k
   induction k with
   | zero =>
-    intro x _ _ hrsp _ _ h
+    intro x _ _ hrsp _ _ _ h
     refine h x rfl ?_ (fun i hi => by omega) (fun _ _ _ => rfl) rfl rfl
     rw [hrsp]; simp
   | succ k ih =>
-    intro x hk hseg hrsp hR hstk h
+    intro x hk hseg hrsp hR hS hstk h
     rw [popArgs_succ (by omega)] at hseg
     obtain ⟨hc, hseg⟩ := hseg.cons
     obtain ⟨hfresh, hnr⟩ := argReg_fresh (k := k) (by omega)
-    refine r_pop hc hnr ?_
-    refine ih _ (by omega) hseg ?_ (by omega) (fun i hi => hstk i (by omega)) ?_
+    refine r_pop hc hnr (by rw [hrsp]; exact stk_sub hS (by omega) (Nat.le_refl _)) ?_
+    refine ih _ (by omega) hseg ?_ (by omega) (hS.mono (by omega)) (fun i hi => hstk i (by omega)) ?_
     · simp only [upd, hnr.symm, ↓reduceIte, hrsp]
       rw [show 8 * (k + 1) = 8 * k + 8 by omega, add8]
     · intro y hpc hry hargs hother hstk' hst
@@ -424,6 +456,16 @@ theorem Inv.slot_facts {ctx : Ctx} {n F : Nat} {ρ : Env} {bp : UInt64} {x : X}
   refine ⟨by rw [slot_toNat (by omega)]; omega, fun j hj hjF => ne_of_toNat ?_⟩
   rw [slot_toNat (by omega), slot_toNat (by omega)]; omega
 
+/-- Each slot of the frame is a word of the stack. -/
+theorem Inv.slot_stk {ctx : Ctx} {n F : Nat} {ρ : Env} {bp : UInt64} {x : X}
+    (hi : Inv ctx n F ρ bp x) {k : Nat} (hk : 1 ≤ k) (hkF : k ≤ F) : InStk (slotAddr bp k) := by
+  have := hi.frame
+  rw [InStk, slot_toNat (by omega)]; omega
+
+theorem Inv.slot_stk' {ctx : Ctx} {n F : Nat} {ρ : Env} {bp : UInt64} {x : X}
+    (hi : Inv ctx n F ρ bp x) {k : Nat} (hk : 1 ≤ k) (hkF : k ≤ F) : InStk (bp + slotDisp k) := by
+  rw [slotDisp_add]; exact hi.slot_stk hk hkF
+
 theorem Inv.keep {ctx : Ctx} {n F : Nat} {ρ : Env} {bp : UInt64} {x y : X}
     (hi : Inv ctx n F ρ bp x) (hk : Keep n F bp x y) (hb : y.reg .rbp = bp)
     (hr : (y.reg .rsp).toNat ≤ (x.reg .rsp).toNat) : Inv ctx n F ρ bp y where
@@ -435,6 +477,7 @@ theorem Inv.keep {ctx : Ctx} {n F : Nat} {ρ : Env} {bp : UInt64} {x y : X}
   unbound := hi.unbound
   geom := by have := hi.geom; omega
   nF := hi.nF
+  frame := hi.frame
 
 theorem Inv.congr {ctx : Ctx} {n F : Nat} {ρ : Env} {bp : UInt64} {x y : X}
     (h : Inv ctx n F ρ bp x) (hr : y.reg = x.reg) (hs : y.stk = x.stk) : Inv ctx n F ρ bp y where
@@ -443,6 +486,7 @@ theorem Inv.congr {ctx : Ctx} {n F : Nat} {ρ : Env} {bp : UInt64} {x y : X}
   unbound := h.unbound
   geom := by rw [hr]; exact h.geom
   nF := h.nF
+  frame := h.frame
 
 /-! ## The semantics, a step at a time -/
 
@@ -572,6 +616,7 @@ theorem Inv.mono {ctx : Ctx} {n n' F : Nat} {ρ : Env} {bp : UInt64} {y : X}
   unbound := h.unbound
   geom := h.geom
   nF := h2
+  frame := h.frame
 
 /-- Bind a name to a slot that holds its value (the slot need not be fresh). -/
 theorem Inv.bind {ctx : Ctx} {n F : Nat} {ρ : Env} {bp : UInt64} {y : X}
@@ -599,6 +644,7 @@ theorem Inv.bind {ctx : Ctx} {n F : Nat} {ρ : Env} {bp : UInt64} {y : X}
       simp [Env.set, hyv, h.unbound y' hl]
   geom := h.geom
   nF := h.nF
+  frame := h.frame
 
 theorem Inv.bindMany {F : Nat} {bp : UInt64} {y : X} :
     ∀ (xs : List String) (ctx : Ctx) (n b : Nat) (ρ : Env) (vs : List UInt64),
@@ -617,11 +663,11 @@ theorem Inv.bindMany {F : Nat} {bp : UInt64} {y : X} :
 
 /-- A store of RAX to a slot. -/
 theorem r_storeSlot {c : Array Instr} {P : X → Prop} {y : X} {k : Nat} {bp : UInt64} {s : Reg}
-    (hc : c[y.pc]? = some (.store (slotDisp k) s)) (hrbp : y.reg .rbp = bp)
+    (hc : c[y.pc]? = some (.store (slotDisp k) s)) (hrbp : y.reg .rbp = bp) (hs : InStk (slotAddr bp k))
     (h : ∀ z : X, z.pc = y.pc + 1 → z.reg = y.reg → z.st = y.st →
       (∀ a, z.stk a = if a = slotAddr bp k then y.reg s else y.stk a) → Reaches c P z) :
     Reaches c P y :=
-  r_store hc (h _ rfl rfl rfl fun a => by simp [updS, hrbp, slotDisp_add])
+  r_store hc (by rw [hrbp, slotDisp_add]; exact hs) (h _ rfl rfl rfl fun a => by simp [updS, hrbp, slotDisp_add])
 
 @[simp] theorem popSlots_length (n k : Nat) : (popSlots n k).length = 2 * k := by
   induction k with
@@ -631,7 +677,8 @@ theorem r_storeSlot {c : Array Instr} {P : X → Prop} {y : X} {k : Nat} {bp : U
 /-- Popping `k` pushed values into their slots. -/
 theorem popSlots_ok {c : Array Instr} {P : X → Prop} (vs : List UInt64) (R bp : UInt64) (n : Nat) :
     ∀ (k : Nat) (y : X), Seg c y.pc (popSlots n k) → y.reg .rsp = R - UInt64.ofNat (8 * k) →
-    y.reg .rbp = bp → 8 * k ≤ R.toNat → R.toNat + 8 * (n + k) ≤ bp.toNat →
+    y.reg .rbp = bp → 8 * k ≤ R.toNat → R.toNat + 8 * (n + k) ≤ bp.toNat → StkTop k R →
+    (∀ j, j < k → InStk (slotAddr bp (n + 1 + j))) →
     (∀ j, j < k → y.stk (R - UInt64.ofNat (8 * (j + 1))) = vs.getD j 0) →
     (∀ z : X, z.pc = y.pc + 2 * k → z.reg .rsp = R → z.reg .rbp = bp → z.st = y.st →
       (∀ j, j < k → z.stk (slotAddr bp (n + 1 + j)) = vs.getD j 0) →
@@ -640,10 +687,10 @@ theorem popSlots_ok {c : Array Instr} {P : X → Prop} (vs : List UInt64) (R bp 
   intro k
   induction k with
   | zero =>
-    intro y _ hrsp hrbp _ _ _ h
+    intro y _ hrsp hrbp _ _ _ _ _ h
     exact h y rfl (by rw [hrsp]; simp) hrbp rfl (fun j hj => by omega) fun _ _ => rfl
   | succ k ih =>
-    intro y hseg hrsp hrbp hR hbp hv h
+    intro y hseg hrsp hrbp hR hbp hS hT hv h
     simp only [popSlots] at hseg
     obtain ⟨h12, hseg⟩ := hseg.append
     obtain ⟨hc1, h12⟩ := h12.cons
@@ -652,10 +699,10 @@ theorem popSlots_ok {c : Array Instr} {P : X → Prop} (vs : List UInt64) (R bp 
       ne_of_toNat (by rw [slot_toNat (by omega), slot_toNat (by omega)]; omega)
     have pne : ∀ j, j < k → R - UInt64.ofNat (8 * (j + 1)) ≠ slotAddr bp (n + 1 + k) := fun j hj =>
       ne_of_toNat (by rw [sub_toNat _ _ (by omega), slot_toNat (by omega)]; omega)
-    refine r_pop hc1 (by decide) ?_
-    refine r_storeSlot (bp := bp) hc2 (by simp [upd, hrbp]) fun y2 p2 r2 s2 k2 => ?_
+    refine r_pop hc1 (by decide) (by rw [hrsp]; exact stk_sub hS (by omega) (Nat.le_refl _)) ?_
+    refine r_storeSlot (bp := bp) hc2 (by simp [upd, hrbp]) (hT k (by omega)) fun y2 p2 r2 s2 k2 => ?_
     refine ih y2 (by rw [p2]; exact hseg) ?_ (by rw [r2]; simp [upd, hrbp]) (by omega) (by omega)
-      (fun j hj => ?_) fun z pz rz bz sz vz kz => ?_
+      (hS.mono (by omega)) (fun j hj => hT j (by omega)) (fun j hj => ?_) fun z pz rz bz sz vz kz => ?_
     · rw [r2]; simp only [upd, ↓reduceIte, reduceCtorEq, hrsp]
       rw [show 8 * (k + 1) = 8 * k + 8 by omega, add8]
     · rw [k2, if_neg (pne j hj)]; exact hv j (by omega)
@@ -696,24 +743,25 @@ theorem argRegs_ne : ∀ t, t < 6 → argRegs.getD t .rax ≠ .rbp ∧ argRegs.g
 
 /-- A load from a slot. -/
 theorem r_loadSlot {c : Array Instr} {P : X → Prop} {y : X} {d : Reg} {k : Nat} {bp : UInt64}
-    (hc : c[y.pc]? = some (.load d (slotDisp k))) (hrbp : y.reg .rbp = bp)
+    (hc : c[y.pc]? = some (.load d (slotDisp k))) (hrbp : y.reg .rbp = bp) (hs : InStk (slotAddr bp k))
     (h : ∀ z : X, z.pc = y.pc + 1 → z.reg = upd y.reg d (y.stk (slotAddr bp k)) → z.stk = y.stk →
       z.st = y.st → Reaches c P z) : Reaches c P y :=
-  r_load hc (h _ rfl (by simp [hrbp, slotDisp_add]) rfl rfl)
+  r_load hc (by rw [hrbp, slotDisp_add]; exact hs) (h _ rfl (by simp [hrbp, slotDisp_add]) rfl rfl)
 
 /-- A slot pushed. -/
 theorem r_pushSlot {c : Array Instr} {P : X → Prop} {y : X} {k : Nat} {bp : UInt64}
     (hc1 : c[y.pc]? = some (.load .rax (slotDisp k))) (hc2 : c[y.pc + 1]? = some (.push .rax))
-    (hrbp : y.reg .rbp = bp)
+    (hrbp : y.reg .rbp = bp) (hs : InStk (slotAddr bp k)) (hk : InStk (y.reg .rsp - 8))
     (h : ∀ z : X, z.pc = y.pc + 2 → z.reg .rsp = y.reg .rsp - 8 → z.reg .rbp = bp → z.st = y.st →
       (∀ a, z.stk a = if a = y.reg .rsp - 8 then y.stk (slotAddr bp k) else y.stk a) → Reaches c P z) :
     Reaches c P y :=
-  r_load hc1 (r_push hc2 (by decide) (h _ rfl (by simp [upd]) (by simp [upd, hrbp]) rfl
+  r_load hc1 (by rw [hrbp, slotDisp_add]; exact hs) (r_push hc2 (by decide) (by simpa [upd] using hk) (h _ rfl (by simp [upd]) (by simp [upd, hrbp]) rfl
     (fun a => by simp [updS, upd, hrbp, slotDisp_add])))
 
 theorem pushSlots_ok {c : Array Instr} {P : X → Prop} (bp : UInt64) (n b : Nat) :
     ∀ (j : Nat) (y : X) (R : UInt64), Seg c y.pc (pushSlots n b j) → y.reg .rbp = bp →
     y.reg .rsp = R → 8 * j ≤ R.toNat → (∀ i, i < j → R.toNat ≤ (slotAddr bp (n + 1 + b + i)).toNat) →
+    StkTop j R → (∀ i, i < j → InStk (slotAddr bp (n + 1 + b + i))) →
     (∀ z : X, z.pc = y.pc + 2 * j → z.reg .rsp = R - UInt64.ofNat (8 * j) → z.reg .rbp = bp →
       z.st = y.st →
       (∀ i, i < j → z.stk (R - UInt64.ofNat (8 * (j - i))) = y.stk (slotAddr bp (n + 1 + b + i))) →
@@ -722,19 +770,19 @@ theorem pushSlots_ok {c : Array Instr} {P : X → Prop} (bp : UInt64) (n b : Nat
   intro j
   induction j with
   | zero =>
-    intro y R _ hrbp hrsp _ _ h
+    intro y R _ hrbp hrsp _ _ _ _ h
     exact h y rfl (by rw [hrsp]; simp) hrbp rfl (fun i hi => by omega) fun _ _ => rfl
   | succ j ih =>
-    intro y R hseg hrbp hrsp hR hsl h
+    intro y R hseg hrbp hrsp hR hsl hS hT h
     simp only [pushSlots] at hseg
     obtain ⟨h12, hseg⟩ := hseg.append
     obtain ⟨hc1, h12⟩ := h12.cons
     obtain ⟨hc2, -⟩ := h12.cons
     have hR8 : (R - 8).toNat = R.toNat - 8 := rsp8_toNat (by omega)
-    refine r_pushSlot hc1 hc2 hrbp fun y2 p2 r2 b2 t2 k2 => ?_
+    refine r_pushSlot hc1 hc2 hrbp (hT j (by omega)) (by rw [hrsp]; exact stk_sub8 hS (by omega)) fun y2 p2 r2 b2 t2 k2 => ?_
     rw [hrsp] at r2 k2
     refine ih y2 (R - 8) (by rw [p2]; exact hseg) b2 r2 (by omega)
-      (fun i hi => by have := hsl i (by omega); omega) fun z pz rz bz sz vz fz => ?_
+      (fun i hi => by have := hsl i (by omega); omega) hS.down (fun i hi => hT i (by omega)) fun z pz rz bz sz vz fz => ?_
     refine h z (by omega) ?_ bz (by rw [sz, t2]) (fun i hi => ?_) (fun a ha => ?_)
     · rw [rz, show 8 * (j + 1) = 8 * j + 8 by omega, UInt64.ofNat_add]; grind
     · by_cases hij : i < j
@@ -750,6 +798,7 @@ theorem pushSlots_ok {c : Array Instr} {P : X → Prop} (bp : UInt64) (n b : Nat
 
 theorem loadRegs_ok {c : Array Instr} {P : X → Prop} (bp : UInt64) (n : Nat) :
     ∀ (m i : Nat) (y : X), Seg c y.pc (loadRegs n i m) → i + m ≤ 6 → y.reg .rbp = bp →
+    (∀ t, i ≤ t → t < i + m → InStk (slotAddr bp (n + 1 + t))) →
     (∀ z : X, z.pc = y.pc + m → z.st = y.st → z.stk = y.stk →
       (∀ t, i ≤ t → t < i + m → z.reg (argRegs.getD t .rax) = y.stk (slotAddr bp (n + 1 + t))) →
       (∀ r, (∀ t, i ≤ t → t < i + m → r ≠ argRegs.getD t .rax) → z.reg r = y.reg r) →
@@ -757,17 +806,17 @@ theorem loadRegs_ok {c : Array Instr} {P : X → Prop} (bp : UInt64) (n : Nat) :
   intro m
   induction m with
   | zero =>
-    intro i y _ _ _ h
+    intro i y _ _ _ _ h
     exact h y rfl rfl rfl (fun t h1 h2 => by omega) fun _ _ => rfl
   | succ m ih =>
-    intro i y hseg him hrbp h
+    intro i y hseg him hrbp hT h
     simp only [loadRegs] at hseg
     obtain ⟨h1, hseg⟩ := hseg.append
     obtain ⟨hc1, -⟩ := h1.cons
     obtain ⟨n1, n2, n3⟩ := argRegs_ne i (by omega)
-    refine r_loadSlot hc1 hrbp fun y2 p2 r2 s2 t2 => ?_
+    refine r_loadSlot hc1 hrbp (hT i (Nat.le_refl _) (by omega)) fun y2 p2 r2 s2 t2 => ?_
     refine ih (i + 1) y2 (by rw [p2]; exact hseg) (by omega) (by rw [r2]; simp only [upd]; rw [if_neg (fun e => n1 e.symm), hrbp])
-      fun z pz tz sz vz fz => ?_
+      (fun t h1 h2 => hT t (by omega) (by omega)) fun z pz tz sz vz fz => ?_
     refine h z (by omega) (by rw [tz, t2]) (by rw [sz, s2]) (fun t h1 h2 => ?_) (fun r hr => ?_)
     · by_cases hti : t = i
       · subst hti
@@ -782,10 +831,10 @@ theorem storeParam_length (i : Nat) : (storeParam i).length = if i < 6 then 1 el
 
 theorem storeParams_ok {c : Array Instr} {P : X → Prop} (bp : UInt64) (arg : Nat → UInt64) :
     ∀ (m i : Nat) (y : X), Seg c y.pc (storeParams i m) → y.reg .rbp = bp →
-    8 * (i + m) ≤ bp.toNat →
+    8 * (i + m) ≤ bp.toNat → (∀ t, i ≤ t → t < i + m → InStk (slotAddr bp (t + 1))) →
     (∀ t, i ≤ t → t < i + m → t < 6 → y.reg (argRegs.getD t .rax) = arg t) →
     (∀ t, i ≤ t → t < i + m → 6 ≤ t → y.stk (bp + (16 + 8 * UInt64.ofNat (t - 6))) = arg t ∧
-        bp.toNat < (bp + (16 + 8 * UInt64.ofNat (t - 6))).toNat) →
+        bp.toNat < (bp + (16 + 8 * UInt64.ofNat (t - 6))).toNat ∧ InStk (bp + (16 + 8 * UInt64.ofNat (t - 6)))) →
     (∀ z : X, z.pc = y.pc + (storeParams i m).length → z.st = y.st → z.reg .rbp = bp →
       z.reg .rsp = y.reg .rsp →
       (∀ t, i ≤ t → t < i + m → z.stk (slotAddr bp (t + 1)) = arg t) →
@@ -794,10 +843,10 @@ theorem storeParams_ok {c : Array Instr} {P : X → Prop} (bp : UInt64) (arg : N
   intro m
   induction m with
   | zero =>
-    intro i y _ hrbp _ _ _ h
+    intro i y _ hrbp _ _ _ _ h
     exact h y (by simp [storeParams]) rfl hrbp rfl (fun t h1 h2 => by omega) fun _ _ => rfl
   | succ m ih =>
-    intro i y hseg hrbp hbp hreg hstk h
+    intro i y hseg hrbp hbp hT hreg hstk h
     simp only [storeParams] at hseg h
     obtain ⟨h1, hseg⟩ := hseg.append
     have sne : ∀ t, i < t → t < i + (m + 1) → slotAddr bp (i + 1) ≠ slotAddr bp (t + 1) := fun t h1 h2 =>
@@ -807,11 +856,11 @@ theorem storeParams_ok {c : Array Instr} {P : X → Prop} (bp : UInt64) (arg : N
         y2.reg .rsp = y.reg .rsp → (∀ r, r ≠ .rax → y2.reg r = y.reg r) →
         (∀ a, y2.stk a = if a = slotAddr bp (i + 1) then arg i else y.stk a) → Reaches c P y2 := by
       intro y2 p2 t2 b2 r2 g2 k2
-      refine ih (i + 1) y2 (by rw [p2]; exact hseg) b2 (by omega)
+      refine ih (i + 1) y2 (by rw [p2]; exact hseg) b2 (by omega) (fun t h1 h2 => hT t (by omega) (by omega))
         (fun t h1 h2 h3 => by rw [g2 _ (argRegs_ne t h3).2.2]; exact hreg t (by omega) (by omega) h3)
         (fun t h1 h2 h3 => ?_) fun z pz tz bz rz vz fz => ?_
-      · obtain ⟨e1, e2⟩ := hstk t (by omega) (by omega) h3
-        refine ⟨?_, e2⟩
+      · obtain ⟨e1, e2, e3⟩ := hstk t (by omega) (by omega) h3
+        refine ⟨?_, e2, e3⟩
         rw [k2, if_neg (ne_of_toNat (by rw [slot_toNat (by omega)]; omega)), e1]
       · refine h z (by rw [pz, p2, List.length_append]; omega) (by rw [tz, t2]) bz (by rw [rz, r2])
           (fun t h1 h2 => ?_) fun a ha => ?_
@@ -824,13 +873,14 @@ theorem storeParams_ok {c : Array Instr} {P : X → Prop} (bp : UInt64) (arg : N
     split at h1
     · rename_i hi6
       obtain ⟨hc, -⟩ := h1.cons
-      refine r_storeSlot hc hrbp fun y2 p2 r2 t2 k2 => rest y2 (by rw [p2, storeParam_length, if_pos hi6])
+      refine r_storeSlot hc hrbp (hT i (Nat.le_refl _) (by omega)) fun y2 p2 r2 t2 k2 => rest y2 (by rw [p2, storeParam_length, if_pos hi6])
         t2 (by rw [r2, hrbp]) (by rw [r2]) (fun r _ => by rw [r2]) fun a => ?_
       rw [k2, hreg i (Nat.le_refl _) (by omega) hi6]
     · rename_i hi6
       obtain ⟨hc1, h1⟩ := h1.cons
       obtain ⟨hc2, -⟩ := h1.cons
-      refine r_load hc1 (r_storeSlot (bp := bp) hc2 (by simp [upd, hrbp]) fun y2 p2 r2 t2 k2 => ?_)
+      refine r_load hc1 (by rw [hrbp]; exact (hstk i (Nat.le_refl _) (by omega) (by omega)).2.2)
+        (r_storeSlot (bp := bp) hc2 (by simp [upd, hrbp]) (hT i (Nat.le_refl _) (by omega)) fun y2 p2 r2 t2 k2 => ?_)
       refine rest y2 (by rw [p2, storeParam_length, if_neg hi6]) t2 (by rw [r2]; simp [upd, hrbp])
         (by rw [r2]; simp [upd]) (fun r hr => by rw [r2]; simp [upd, hr]) fun a => ?_
       rw [k2]
@@ -842,11 +892,12 @@ theorem storeParams_ok {c : Array Instr} {P : X → Prop} (bp : UInt64) (arg : N
 theorem proc_ok {c : Array Instr} (params : List String) (body : Expr) (hv : Bool)
     (vs : List UInt64) (y : X) (hseg : Seg c y.pc (compileProc params body hv))
     (hlen : vs.length = params.length)
-    (hR : Room (2 + frameSize params body + body.need) (y.reg .rsp))
+    (hR : Room (2 + frameSize params body + body.need) (y.reg .rsp)) (htop : (y.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < params.length → t < 6 → y.reg (argRegs.getD t .rax) = vs.getD t 0)
     (hstk : ∀ t, t < params.length → 6 ≤ t →
       y.stk (y.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = vs.getD t 0 ∧
-      (y.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (y.reg .rsp).toNat + 8 + 8 * (t - 6))
+      (y.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (y.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (y.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000)
     (hbody : ∀ z : X, Seg c z.pc (compile (bindCtx params 1 []) params.length 0 body) →
       Inv (bindCtx params 1 []) params.length (frameSize params body)
         (Env.setMany (fun _ => 0) params vs) (y.reg .rsp - 8) z →
@@ -860,7 +911,7 @@ theorem proc_ok {c : Array Instr} (params : List String) (body : Expr) (hv : Boo
           ∀ a, (y.reg .rsp).toNat ≤ a.toNat → z.stk a = y.stk a
       | .error e s' => Halted c e s' z) y := by
   obtain ⟨Rc, hRc⟩ : ∃ R, R = y.reg .rsp := ⟨_, rfl⟩
-  rw [← hRc] at hR hstk hbody ⊢
+  rw [← hRc] at hR htop hstk hbody ⊢
   generalize hk : params.length = k at hlen hR hregs hstk hbody ⊢
   generalize hFr : frameSize params body = Fr at hR hbody ⊢
   generalize hρ : Env.setMany (fun _ => 0) params vs = ρ' at hbody ⊢
@@ -878,18 +929,20 @@ theorem proc_ok {c : Array Instr} (params : List String) (body : Expr) (hv : Boo
   have hF8 : (8 : UInt64) * UInt64.ofNat Fr = UInt64.ofNat (8 * Fr) := by rw [UInt64.ofNat_mul]; rfl
   have rsp0 : (Rc - 8 - UInt64.ofNat (8 * Fr)).toNat = Rc.toNat - 8 - 8 * Fr := by
     rw [sub_toNat _ _ (by omega), bp8]
-  refine r_push c1 (by decide) (r_mov c2 (r_subRsp c3 fun zf cf => ?_))
+  have hRcS : InStk (Rc - 8) := by rw [InStk, bp8]; unfold Room at hR; omega
+  refine r_push c1 (by decide) (by rw [← hRc]; exact hRcS) (r_mov c2 (r_subRsp c3 fun zf cf => ?_))
   refine storeParams_ok (Rc - 8) (fun t => vs.getD t 0) k 0 _
     (s2.at (by simp only [List.length_cons, List.length_nil]))
     (by simp [upd, hRc]) (by omega)
+    (fun t _ ht => by rw [InStk, slot_toNat (by omega), bp8]; unfold Room at hR; omega)
     (fun t _ h2 h3 => by
       obtain ⟨n1, n2, -⟩ := argRegs_ne t h3
       simp only [upd, n1, n2, if_false]; exact hregs t (by omega) h3)
     (fun t _ h2 h3 => ?_) fun z pz tz bz rz vz fz => ?_
-  · obtain ⟨e1, e2⟩ := hstk t (by omega) h3
+  · obtain ⟨e1, e2, e3⟩ := hstk t (by omega) h3
     have ea : Rc - 8 + (16 + 8 * UInt64.ofNat (t - 6)) = Rc + (8 + 8 * UInt64.ofNat (t - 6)) := by grind
     rw [ea]
-    refine ⟨?_, by rw [e2]; omega⟩
+    refine ⟨?_, by rw [e2]; omega, by rw [InStk, e2]; unfold Room at hR; omega⟩
     simp only [updS, upd, ↓reduceIte, ← hRc]
     rw [if_neg (ne_of_toNat (by rw [e2, bp8]; omega)), e1]
   -- the body
@@ -897,7 +950,7 @@ theorem proc_ok {c : Array Instr} (params : List String) (body : Expr) (hv : Boo
     rw [rz]; simp only [upd, ↓reduceIte, reduceCtorEq]; rw [← hRc, hF8]
   have inv0 : Inv [] k Fr (fun _ => 0) (Rc - 8) z :=
     { rbp := bz, slots := fun _ _ h => by simp at h, unbound := fun _ _ => rfl,
-      geom := by rw [zrsp, rsp0]; omega, nF := hkF }
+      geom := by rw [zrsp, rsp0]; omega, nF := hkF, frame := by rw [bp8]; omega }
   have inv1 : Inv (bindCtx params 1 []) k Fr ρ' (Rc - 8) z := by
     rw [← hρ]
     exact Inv.bindMany params [] k 0 _ vs inv0 (by omega) fun j hj => by
@@ -929,7 +982,9 @@ theorem proc_ok {c : Array Instr} (params : List String) (body : Expr) (hv : Boo
     obtain ⟨d3, -⟩ := s5u.cons
     have e8 : Rc - 8 + 8 = Rc := by grind
     have hRc8 : (Rc - 8).toNat < Rc.toNat := by omega
-    refine r_mov d1 (r_pop d2 (by decide) (r_ret d3 (.done ⟨?_, tu, ?_, ?_, ?_, ?_⟩)))
+    refine r_mov d1 (r_pop d2 (by decide) (by simp only [upd, ↓reduceIte, bu]; exact hRcS)
+      (r_ret d3 (by simp only [upd, ↓reduceIte, reduceCtorEq, bu, e8]; rw [InStk]; unfold Room at hR; omega)
+      (.done ⟨?_, tu, ?_, ?_, ?_, ?_⟩)))
     · simp only [upd, ↓reduceIte, reduceCtorEq, bu, e8, su]
       rw [hfr _ (Nat.le_of_lt hRc8), if_neg (ne_of_toNat (by omega))]
     · simp [upd, au]
@@ -968,7 +1023,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     · rename_i k hk
       simp only [hk] at hseg
       obtain ⟨hc, -⟩ := hseg.cons
-      refine r_load hc (.done ?_)
+      refine r_load hc (by rw [hi.rbp]; exact hi.slot_stk' (hi.slots y k hk).1 (by have := (hi.slots y k hk).2.1; have := hi.nF; omega)) (.done ?_)
       show Post c (.ok (ρ y) x.st) _ _ _ _ _ _
       refine ⟨rfl, rfl, ?_, by simp [upd, hi.rbp], by simp [upd], Keep.refl _⟩
       simp only [upd, ↓reduceIte, hi.rbp, slotDisp_add]
@@ -995,7 +1050,8 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     have hx8 : 8 ≤ (x.reg .rsp).toNat := by omega
     have hc2 := (h2.cons).1
     rw [← p1] at hc2
-    refine r_push hc2 (by decide) ?_
+    have hs8 : InStk (x.reg .rsp - 8) := stk_sub8 (room_top hneed) (by omega)
+    refine r_push hc2 (by decide) (by rw [rsp1]; exact hs8) ?_
     generalize hy2 : ({ y1 with pc := y1.pc + 1, reg := upd y1.reg .rsp (y1.reg .rsp - 8), stk := updS y1.stk (y1.reg .rsp - 8) (y1.reg .rax) } : X) = y2
     have rsp2 : y2.reg .rsp = x.reg .rsp - 8 := by rw [← hy2]; simp [upd, rsp1]
     have rsp2n : (y2.reg .rsp).toNat = (x.reg .rsp).toNat - 8 := by rw [rsp2, rsp8_toNat hx8]
@@ -1022,7 +1078,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     obtain ⟨hc4, h4⟩ := h4.cons
     obtain ⟨hc5, h4⟩ := h4.cons
     obtain ⟨hc6, -⟩ := h4.cons
-    refine r_mov hc4 (r_pop hc5 (by decide) (r_alu hc6 fun zf cf => .done ?_))
+    refine r_mov hc4 (r_pop hc5 (by decide) (by simp only [upd, reduceCtorEq, ↓reduceIte]; rw [rsp3, rsp2]; exact hs8) (r_alu hc6 fun zf cf => .done ?_))
     have e : (Expr.bin op a b).eval ρ x.st = .ok (op.eval va vb) s2 := by
       simp only [Expr.eval]; rw [eval_bind ha, eval_bind hb]; rfl
     rw [e]
@@ -1049,7 +1105,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     obtain ⟨p1, st1, rax1, rbp1, rsp1, k1⟩ := hp1
     have hc2 := (h2.cons).1
     rw [← p1] at hc2
-    refine r_store hc2 ?_
+    refine r_store hc2 (by rw [rbp1]; exact hi.slot_stk' (by omega) (by omega)) ?_
     generalize hy2 : ({ y1 with pc := y1.pc + 1, stk := updS y1.stk (y1.reg .rbp + slotDisp (n + 1)) (y1.reg .rax) } : X) = y2
     have hgeom := hi.geom
     have stk2 : ∀ a', y2.stk a' = if a' = slotAddr bp (n + 1) then ve else y1.stk a' := by
@@ -1079,7 +1135,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
           have hyv : y ≠ v := by simpa using hyv
           simp [Env.set, hyv, hi.unbound y hl],
       geom := by rw [← hy2, rsp1]; exact hgeom,
-      nF := by omega }
+      nF := by omega, frame := hi.frame }
     have hpc2 : y2.pc = x.pc + (compile ctx n dep e ++ [Instr.store (slotDisp (n + 1)) .rax]).length := by
       rw [← hy2]; simp [p1, Nat.add_assoc]
     rw [← hpc2] at h3
@@ -1141,7 +1197,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     have hlen := args_eval_length ρ args _ _ _ ha
     rw [hlen] at rsp1 stk1
     rw [← p1] at h2
-    refine pops_ok vs (x.reg .rsp) args.length y1 (by omega) h2 rsp1 (by omega) stk1
+    refine pops_ok vs (x.reg .rsp) args.length y1 (by omega) h2 rsp1 (by omega) ((room_top hneed).mono (by omega)) stk1
       fun y2 p2 rsp2 args2 other2 stk2 st2 => ?_
     obtain ⟨v, s', hrun⟩ := p.run_ok vs s1
     have e1 : (Expr.prim p args).eval ρ x.st = .ok v s' := by
@@ -1333,7 +1389,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     simp only [Post, ha] at hp1
     obtain ⟨p1, st1, rax1, rbp1, rsp1, k1⟩ := hp1
     rw [← p1] at s2
-    refine r_store (s2.cons).1 ?_
+    refine r_store (s2.cons).1 (by rw [rbp1]; exact hi.slot_stk' (by omega) (by omega)) ?_
     generalize hy2 : ({ y1 with pc := y1.pc + 1, stk := updS y1.stk (y1.reg .rbp + slotDisp (n + 1)) (y1.reg .rax) } : X) = y2
     have stk2 : ∀ a', y2.stk a' = if a' = slotAddr bp (n + 1) then va else y1.stk a' := by
       intro a'; rw [← hy2]; simp [updS, rbp1, slotDisp_add, rax1]
@@ -1346,7 +1402,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
         exact ⟨k1', by omega, by rw [stk2, if_neg (f2 _ (by omega) (by omega)), k3']⟩,
       unbound := hi.unbound,
       geom := by rw [← hy2, rsp1]; exact hgeom,
-      nF := by omega }
+      nF := by omega, frame := hi.frame }
     have hpc2 : y2.pc = x.pc + (compile ctx n dep lo ++ [Instr.store (slotDisp (n + 1)) .rax]).length := by
       rw [← hy2]; simp [p1, Nat.add_assoc]
     rw [← hpc2] at s3
@@ -1364,7 +1420,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     have hpc3 : y3.pc = x.pc + (compile ctx n dep lo ++ [Instr.store (slotDisp (n + 1)) .rax] ++
         compile ctx (n + 1) dep hiE).length := by rw [p3, hpc2]; simp; omega
     rw [← hpc3] at s4
-    refine r_store (s4.cons).1 ?_
+    refine r_store (s4.cons).1 (by rw [rbp3]; exact hi.slot_stk' (by omega) (by omega)) ?_
     generalize hy4 : ({ y3 with pc := y3.pc + 1, stk := updS y3.stk (y3.reg .rbp + slotDisp (n + 2)) (y3.reg .rax) } : X) = y4
     have stk4 : ∀ a', y4.stk a' = if a' = slotAddr bp (n + 2) then vb else y3.stk a' := by
       intro a'; rw [← hy4]; simp [updS, rbp3, slotDisp_add, rax3]
@@ -1397,7 +1453,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
         obtain ⟨c1, s5'⟩ := s5y.cons
         obtain ⟨c2, s5'⟩ := s5'.cons
         obtain ⟨c3, -⟩ := s5'.cons
-        refine r_load c1 (r_cmpMem c2 (r_jae c3 (fun _ => .done ?_) (fun hcf => ?_)))
+        refine r_load c1 (by rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_cmpMem c2 (by simp only [upd, reduceCtorEq, ↓reduceIte]; rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_jae c3 (fun _ => .done ?_) (fun hcf => ?_)))
         · simp only [forRange.loop]
           refine ⟨?_, rfl, by simp [upd, yrbp], by simp [upd, yrsp], ykeep⟩
           simp only [jumpTo, ypc]; omega
@@ -1414,7 +1470,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
         obtain ⟨c1, s5'⟩ := s5y.cons
         obtain ⟨c2, s5'⟩ := s5'.cons
         obtain ⟨c3, -⟩ := s5'.cons
-        refine r_load c1 (r_cmpMem c2 (r_jae c3 (fun hcf => ?_) (fun _ => ?_)))
+        refine r_load c1 (by rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_cmpMem c2 (by simp only [upd, reduceCtorEq, ↓reduceIte]; rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_jae c3 (fun hcf => ?_) (fun _ => ?_)))
         · exfalso
           simp only [upd, ↓reduceIte, reduceCtorEq, yrbp, slotDisp_add, yi, yb, decide_eq_false_iff_not,
             UInt64.lt_iff_toNat_lt] at hcf
@@ -1450,7 +1506,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
               have hyv : y' ≠ v := by simpa using hyv
               simp [Env.set, hyv, hi.unbound y' hl],
           geom := by rw [zrsp]; exact hgeom,
-          nF := by omega }
+          nF := by omega, frame := hi.frame }
         have s6z : Seg c z.pc (compile ((v, n + 1) :: ctx) (n + 2) dep body) := by
           rw [hBd]; refine s6.at ?_; rw [zpc, hT]; simp; omega
         refine (compile_ok body ((v, n + 1) :: ctx) (n + 2) dep F (ρ.set v i) bp z hwf.2.2 s6z hiz
@@ -1485,7 +1541,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
         have hi1 : (i + 1).toNat = i.toNat + 1 := by
           have := vb.toNat_lt; rw [UInt64.toNat_add, UInt64.toNat_one]
           exact Nat.mod_eq_of_lt (by simp only [UInt64.size] at *; omega)
-        refine r_incMem c4 fun zf' cf' => r_jmp c5 ?_
+        refine r_incMem c4 (by rw [rbp3]; exact hi.slot_stk' (by omega) (by omega)) fun zf' cf' => r_jmp c5 ?_
         refine ih _ (i + 1) s2 (by omega) st3 ?_ rbp3 (by rw [rsp3, zrsp]) ?_ ?_ ?_
         · simp only [jumpTo, p3, zpc]; omega
         · simp [updS, rbp3, slotDisp_add, yi3]
@@ -1577,12 +1633,14 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     -- the 7th argument on, pushed, last first
     refine pushSlots_ok bp n 6 ns y2 R1 (s3.at (pc' := y2.pc) (by simp only [List.length_append, padlen]; omega))
       b2 r2 (by omega) (fun i hi' => by rw [R1n, slot_toNat (by omega)]; omega)
+      (by unfold StkTop; rw [R1n]; unfold Room at hneed; omega) (fun i hi' => hi.slot_stk (by omega) (by omega))
       fun y3 p3 r3 b3 t3 v3 f3 => ?_
     have stk3 : ∀ j, j < k → y3.stk (slotAddr bp (n + 1 + j)) = vs.getD j 0 := fun j hj => by
       rw [f3 _ (by rw [R1n, slot_toNat (by omega)]; omega), s2e]; exact v1 j (by omega)
     -- the first six into registers
     refine loadRegs_ok bp n (min k 6) 0 y3 (s4.at (pc' := y3.pc)
       (by simp only [List.length_append, pushSlots_length, padlen]; omega)) (by omega) b3
+      (fun t _ _ => hi.slot_stk (by omega) (by omega))
       fun y4 p4 t4 s4e vr4 fr4 => ?_
     have rsp4 : y4.reg .rsp = R1 - UInt64.ofNat (8 * ns) := by
       rw [fr4 _ fun t _ ht => (argRegs_ne t (by omega)).2.1.symm, r3]
@@ -1596,8 +1654,9 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     -- the call
     obtain ⟨Rc, hRc⟩ : ∃ R, R = y4.reg .rsp - 8 := ⟨_, rfl⟩
     have Rcn : Rc.toNat = R1.toNat - 8 * ns - 8 := by rw [hRc, rsp8_toNat (by omega), R4n]
-    refine r_callProc c5 ((proc_ok params body hv vs _ wseg (by rw [hvl, wlen])
-      (by unfold Room; simp only [upd, ↓reduceIte]; rw [← hRc, Rcn, hFr]; omega) (fun t ht h6 => ?_)
+    refine r_callProc c5 (by rw [← hRc, InStk, Rcn]; unfold Room at hneed; omega) ((proc_ok params body hv vs _ wseg (by rw [hvl, wlen])
+      (by unfold Room; simp only [upd, ↓reduceIte]; rw [← hRc, Rcn, hFr]; omega)
+      (by simp only [upd, ↓reduceIte]; rw [← hRc, Rcn]; unfold Room at hneed; omega) (fun t ht h6 => ?_)
       (fun t ht h6 => ?_) (fun z hz hiz hnz => compile_ok body _ _ 0 _ _ _ z wbody hz hiz
         (by unfold frameSize; omega) hnz)).trans fun y6 hp6 => ?_)
     · obtain ⟨n1, n2, -⟩ := argRegs_ne t h6
@@ -1605,7 +1664,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
       rw [vr4 t (by omega) (by omega)]; exact stk3 t (by omega)
     · simp only [upd, ↓reduceIte, ← hRc]
       have off := off_toNat Rc (t - 6) (by omega)
-      refine ⟨?_, off⟩
+      refine ⟨?_, off, by rw [Rcn]; unfold Room at hneed; omega⟩
       have ea : Rc + (8 + 8 * UInt64.ofNat (t - 6)) = R1 - UInt64.ofNat (8 * (ns - (t - 6))) :=
         UInt64.toNat_inj.mp (by rw [off, sub_toNat _ _ (by omega)]; omega)
       simp only [updS]
@@ -1690,8 +1749,11 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     split at s2
     · obtain ⟨c2, s2⟩ := s2.cons
       obtain ⟨c3, -⟩ := s2.cons
-      exact r_subRsp c2 fun zf cf => .done ⟨c3, by simp [upd], rfl⟩
-    · exact .done ⟨s2.cons.1, by simp [upd], rfl⟩
+      simp only [Expr.need] at hneed
+      exact r_subRsp c2 fun zf cf => .done ⟨c3, by simp [upd], rfl, by
+        simp only [upd, ↓reduceIte, reduceCtorEq]; exact room_sub16 hneed⟩
+    · simp only [Expr.need] at hneed
+      exact .done ⟨s2.cons.1, by simp [upd], rfl, by simp only [upd, ↓reduceIte, reduceCtorEq]; exact room_sub8 hneed⟩
   | .foldE v lo hiE xs inits stp rest, ctx, n, dep, F, ρ, bp, x, hwf, hseg, hi, hF, hneed => by
     simp only [compile] at hseg ⊢
     simp only [Expr.lets, Expr.need, Expr.wf] at hF hneed hwf
@@ -1722,7 +1784,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     | ok va s1' =>
     simp only [Post, ha] at hp1
     obtain ⟨p1, st1, rax1, rbp1, rsp1, k1⟩ := hp1
-    refine r_storeSlot (s2.at (pc' := y1.pc) (by omega)).cons.1 rbp1
+    refine r_storeSlot (s2.at (pc' := y1.pc) (by omega)).cons.1 rbp1 (hi.slot_stk (by omega) (by omega))
       fun y2 p2 r2 t2 k2 => ?_
     have rsp2 : y2.reg .rsp = x.reg .rsp := by rw [r2, rsp1]
     have rbp2 : y2.reg .rbp = bp := by rw [r2, rbp1]
@@ -1741,7 +1803,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     simp only [Post, hb] at hp3
     obtain ⟨p3, st3, rax3, rbp3, rsp3, k3⟩ := hp3
     refine r_storeSlot (s4.at (pc' := y3.pc) (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)).cons.1
-      rbp3 fun y4 p4 r4 t4 k4 => ?_
+      rbp3 (hi.slot_stk (by omega) (by omega)) fun y4 p4 r4 t4 k4 => ?_
     have rsp4 : y4.reg .rsp = x.reg .rsp := by rw [r4, rsp3, rsp2]
     have rbp4 : y4.reg .rbp = bp := by rw [r4, rbp3]
     have k24 : Keep (n + m + 1) F bp y2 y4 := fun a ha hs => by
@@ -1767,7 +1829,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
     have len0 : vs0.length = m := by rw [args_eval_length ρ inits _ _ _ hin, wlen]
     refine popSlots_ok vs0 (x.reg .rsp) bp n m y5
       (s6.at (pc' := y5.pc) (by simp only [List.length_append, List.length_cons, List.length_nil]; omega))
-      (by rw [rsp5, rsp4, len0]) rbp5 (by omega) (by omega)
+      (by rw [rsp5, rsp4, len0]) rbp5 (by omega) (by omega) (room_top m8) (fun j hj => hi.slot_stk (by omega) (by omega))
       (fun j hj => by rw [← rsp4]; exact stk5 j (by omega)) fun y6 p6 r6 b6 t6 v6 f6 => ?_
     have k16 : Keep n F bp x y6 := fun a ha hs => by
       rw [f6 a (fun j hj => hs _ (by omega) (by omega)),
@@ -1802,7 +1864,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
         obtain ⟨c1, s7'⟩ := s7y.cons
         obtain ⟨c2, s7'⟩ := s7'.cons
         obtain ⟨c3, -⟩ := s7'.cons
-        refine r_load c1 (r_cmpMem c2 (r_jae c3 (fun _ => .done ?_) (fun hcf => ?_)))
+        refine r_load c1 (by rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_cmpMem c2 (by simp only [upd, reduceCtorEq, ↓reduceIte]; rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_jae c3 (fun _ => .done ?_) (fun hcf => ?_)))
         · simp only [forFold.loop]
           refine ⟨?_, rfl, by simp [upd, yrbp], by simp [upd, yrsp], ykeep, ylen, yv⟩
           simp only [jumpTo, ypc]; omega
@@ -1819,7 +1881,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
         obtain ⟨c1, s7'⟩ := s7y.cons
         obtain ⟨c2, s7'⟩ := s7'.cons
         obtain ⟨c3, -⟩ := s7'.cons
-        refine r_load c1 (r_cmpMem c2 (r_jae c3 (fun hcf => ?_) (fun _ => ?_)))
+        refine r_load c1 (by rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_cmpMem c2 (by simp only [upd, reduceCtorEq, ↓reduceIte]; rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_jae c3 (fun hcf => ?_) (fun _ => ?_)))
         · exfalso
           simp only [upd, ↓reduceIte, reduceCtorEq, yrbp, slotDisp_add, yi, yb, decide_eq_false_iff_not,
             UInt64.lt_iff_toNat_lt] at hcf
@@ -1861,7 +1923,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
         -- the new values into their slots
         refine popSlots_ok vs1 (x.reg .rsp) bp n m y3
           (s9.at (pc' := y3.pc) (by simp only [List.length_append, List.length_cons, List.length_nil, popSlots_length]; omega))
-          (by rw [qr3, zrsp, len1]) qb3 (by omega) (by omega)
+          (by rw [qr3, zrsp, len1]) qb3 (by omega) (by omega) (room_top m8) (fun j hj => hi.slot_stk (by omega) (by omega))
           (fun j hj => by rw [← zrsp]; exact qs3 j (by omega)) fun y4 q4 r4 b4 t4 v4 f4 => ?_
         have s10y := s10.at (pc' := y4.pc)
           (by simp only [List.length_append, List.length_cons, List.length_nil, popSlots_length]; omega)
@@ -1879,7 +1941,7 @@ theorem compile_ok : ∀ (e : Expr) (ctx : Ctx) (n dep F : Nat) (ρ : Env) (bp :
         have hi1 : (i + 1).toNat = i.toNat + 1 := by
           have := vb.toNat_lt; rw [UInt64.toNat_add, UInt64.toNat_one]
           exact Nat.mod_eq_of_lt (by omega)
-        refine r_incMem c4 fun zf' cf' => r_jmp c5 ?_
+        refine r_incMem c4 (by rw [b4]; exact hi.slot_stk' (by omega) (by omega)) fun zf' cf' => r_jmp c5 ?_
         refine ih _ (i + 1) vs1 s2 (by omega) (t4.trans qt3) ?_ b4 r4 ?_ ?_ len1 ?_ ?_
         · simp only [jumpTo, q4, q3, zpc]; omega
         · simp [updS, b4, slotDisp_add, yi4]
@@ -1950,7 +2012,7 @@ theorem compileArgs_ok : ∀ (args : Args) (ctx : Ctx) (n dep F : Nat) (ρ : Env
     have hx8 : 8 ≤ (x.reg .rsp).toNat := by omega
     have hc2 := (h2.cons).1
     rw [← p1] at hc2
-    refine r_push hc2 (by decide) ?_
+    refine r_push hc2 (by decide) (by rw [rsp1]; exact stk_sub8 (room_top hneed) (by omega)) ?_
     generalize hy2 : ({ y1 with pc := y1.pc + 1, reg := upd y1.reg .rsp (y1.reg .rsp - 8), stk := updS y1.stk (y1.reg .rsp - 8) (y1.reg .rax) } : X) = y2
     have rsp2 : y2.reg .rsp = x.reg .rsp - 8 := by rw [← hy2]; simp [upd, rsp1]
     have rsp2n : (y2.reg .rsp).toNat = (x.reg .rsp).toNat - 8 := by rw [rsp2, rsp8_toNat hx8]
@@ -2015,7 +2077,7 @@ theorem compileArgSlots_ok : ∀ (args : Args) (ctx : Ctx) (n dep F : Nat) (ρ :
     | ok ve s1 =>
     simp only [Post, he] at hp1
     obtain ⟨p1, st1, rax1, rbp1, rsp1, k1⟩ := hp1
-    refine r_storeSlot (h2.at (pc' := y1.pc) (by omega)).cons.1 rbp1 fun y2 p2 r2 t2 k2 => ?_
+    refine r_storeSlot (h2.at (pc' := y1.pc) (by omega)).cons.1 rbp1 (hi.slot_stk (by omega) (by omega)) fun y2 p2 r2 t2 k2 => ?_
     have rsp2 : y2.reg .rsp = x.reg .rsp := by rw [r2, rsp1]
     have k12 : Keep n F bp x y2 := fun a ha hs => by
       rw [k2, if_neg (hs _ (by omega) (by omega))]; exact k1 a ha hs
@@ -2065,7 +2127,8 @@ theorem compileCond_ok : ∀ (cnd : Cond) (ctx : Ctx) (n dep F : Nat) (ρ : Env)
     have hx8 : 8 ≤ (x.reg .rsp).toNat := by omega
     have hc2 := (h2.cons).1
     rw [← p1] at hc2
-    refine r_push hc2 (by decide) ?_
+    have hs8 : InStk (x.reg .rsp - 8) := stk_sub8 (room_top hneed) (by omega)
+    refine r_push hc2 (by decide) (by rw [rsp1]; exact hs8) ?_
     generalize hy2 : ({ y1 with pc := y1.pc + 1, reg := upd y1.reg .rsp (y1.reg .rsp - 8), stk := updS y1.stk (y1.reg .rsp - 8) (y1.reg .rax) } : X) = y2
     have rsp2 : y2.reg .rsp = x.reg .rsp - 8 := by rw [← hy2]; simp [upd, rsp1]
     have rsp2n : (y2.reg .rsp).toNat = (x.reg .rsp).toNat - 8 := by rw [rsp2, rsp8_toNat hx8]
@@ -2097,7 +2160,7 @@ theorem compileCond_ok : ∀ (cnd : Cond) (ctx : Ctx) (n dep F : Nat) (ρ : Env)
       rw [rsp3, k3 _ (Nat.le_refl _) fun k hk hkF => ne_of_toNat ?_]
       · rw [← hy2]; simp [updS, upd, rsp1, rax1]
       · rw [slot_toNat (by have := hi.geom; omega), rsp2n]; have := hi.geom; omega
-    refine r_mov hc4 (r_pop hc5 (by decide) (r_cmp hc6 (r_setcc hc7 (.done ?_))))
+    refine r_mov hc4 (r_pop hc5 (by decide) (by simp only [upd, reduceCtorEq, ↓reduceIte]; rw [rsp3, rsp2]; exact hs8) (r_cmp hc6 (r_setcc hc7 (.done ?_))))
     have e : (Cond.cmp op a b).eval ρ x.st = .ok (op.eval va vb) s2 := by
       simp only [Cond.eval]; rw [eval_bind ha, eval_bind hb]; rfl
     rw [e]
@@ -2260,7 +2323,7 @@ theorem compileStep_ok : ∀ (stp : FStep) (m : Nat) (ctx : Ctx) (n dep F : Nat)
     simp only [Post, he] at hp1
     obtain ⟨p1, st1, rax1, rbp1, rsp1, k1⟩ := hp1
     rw [← p1] at h2
-    refine r_storeSlot (h2.cons).1 rbp1 fun y2 p2 r2 s2 k2 => ?_
+    refine r_storeSlot (h2.cons).1 rbp1 (hi.slot_stk (by omega) (by omega)) fun y2 p2 r2 s2 k2 => ?_
     have k12 : Keep n F bp x y2 := fun a ha hs => by
       rw [k2, if_neg (hs _ (by omega) (by omega))]; exact k1 a ha hs
     have rsp2 : y2.reg .rsp = x.reg .rsp := by rw [r2, rsp1]
@@ -2390,7 +2453,7 @@ theorem compileStep_ok : ∀ (stp : FStep) (m : Nat) (ctx : Ctx) (n dep F : Nat)
     | ok va s1' =>
     simp only [Post, ha] at hp1
     obtain ⟨p1, st1, rax1, rbp1, rsp1, k1⟩ := hp1
-    refine r_storeSlot (s2.at (pc' := y1.pc) (by omega)).cons.1 rbp1
+    refine r_storeSlot (s2.at (pc' := y1.pc) (by omega)).cons.1 rbp1 (hi.slot_stk (by omega) (by omega))
       fun y2 p2 r2 t2 k2 => ?_
     have rsp2 : y2.reg .rsp = x.reg .rsp := by rw [r2, rsp1]
     have rbp2 : y2.reg .rbp = bp := by rw [r2, rbp1]
@@ -2409,7 +2472,7 @@ theorem compileStep_ok : ∀ (stp : FStep) (m : Nat) (ctx : Ctx) (n dep F : Nat)
     simp only [Post, hb] at hp3
     obtain ⟨p3, st3, rax3, rbp3, rsp3, k3⟩ := hp3
     refine r_storeSlot (s4.at (pc' := y3.pc) (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)).cons.1
-      rbp3 fun y4 p4 r4 t4 k4 => ?_
+      rbp3 (hi.slot_stk (by omega) (by omega)) fun y4 p4 r4 t4 k4 => ?_
     have rsp4 : y4.reg .rsp = x.reg .rsp := by rw [r4, rsp3, rsp2]
     have rbp4 : y4.reg .rbp = bp := by rw [r4, rbp3]
     have k24 : Keep (n + m + 1) F bp y2 y4 := fun a ha hs => by
@@ -2435,7 +2498,7 @@ theorem compileStep_ok : ∀ (stp : FStep) (m : Nat) (ctx : Ctx) (n dep F : Nat)
     have len0 : vs0.length = m := by rw [args_eval_length ρ inits _ _ _ hin, wlen]
     refine popSlots_ok vs0 (x.reg .rsp) bp n m y5
       (s6.at (pc' := y5.pc) (by simp only [List.length_append, List.length_cons, List.length_nil]; omega))
-      (by rw [rsp5, rsp4, len0]) rbp5 (by omega) (by omega)
+      (by rw [rsp5, rsp4, len0]) rbp5 (by omega) (by omega) (room_top m8) (fun j hj => hi.slot_stk (by omega) (by omega))
       (fun j hj => by rw [← rsp4]; exact stk5 j (by omega)) fun y6 p6 r6 b6 t6 v6 f6 => ?_
     have k16 : Keep n F bp x y6 := fun a ha hs => by
       rw [f6 a (fun j hj => hs _ (by omega) (by omega)),
@@ -2470,7 +2533,7 @@ theorem compileStep_ok : ∀ (stp : FStep) (m : Nat) (ctx : Ctx) (n dep F : Nat)
         obtain ⟨c1, s7'⟩ := s7y.cons
         obtain ⟨c2, s7'⟩ := s7'.cons
         obtain ⟨c3, -⟩ := s7'.cons
-        refine r_load c1 (r_cmpMem c2 (r_jae c3 (fun _ => .done ?_) (fun hcf => ?_)))
+        refine r_load c1 (by rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_cmpMem c2 (by simp only [upd, reduceCtorEq, ↓reduceIte]; rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_jae c3 (fun _ => .done ?_) (fun hcf => ?_)))
         · simp only [forFold.loop]
           refine ⟨?_, rfl, by simp [upd, yrbp], by simp [upd, yrsp], ykeep, ylen, yv⟩
           simp only [jumpTo, ypc]; omega
@@ -2487,7 +2550,7 @@ theorem compileStep_ok : ∀ (stp : FStep) (m : Nat) (ctx : Ctx) (n dep F : Nat)
         obtain ⟨c1, s7'⟩ := s7y.cons
         obtain ⟨c2, s7'⟩ := s7'.cons
         obtain ⟨c3, -⟩ := s7'.cons
-        refine r_load c1 (r_cmpMem c2 (r_jae c3 (fun hcf => ?_) (fun _ => ?_)))
+        refine r_load c1 (by rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_cmpMem c2 (by simp only [upd, reduceCtorEq, ↓reduceIte]; rw [yrbp]; exact hi.slot_stk' (by omega) (by omega)) (r_jae c3 (fun hcf => ?_) (fun _ => ?_)))
         · exfalso
           simp only [upd, ↓reduceIte, reduceCtorEq, yrbp, slotDisp_add, yi, yb, decide_eq_false_iff_not,
             UInt64.lt_iff_toNat_lt] at hcf
@@ -2529,7 +2592,7 @@ theorem compileStep_ok : ∀ (stp : FStep) (m : Nat) (ctx : Ctx) (n dep F : Nat)
         -- the new values into their slots
         refine popSlots_ok vs1 (x.reg .rsp) bp n m y3
           (s9.at (pc' := y3.pc) (by simp only [List.length_append, List.length_cons, List.length_nil, popSlots_length]; omega))
-          (by rw [qr3, zrsp, len1]) qb3 (by omega) (by omega)
+          (by rw [qr3, zrsp, len1]) qb3 (by omega) (by omega) (room_top m8) (fun j hj => hi.slot_stk (by omega) (by omega))
           (fun j hj => by rw [← zrsp]; exact qs3 j (by omega)) fun y4 q4 r4 b4 t4 v4 f4 => ?_
         have s10y := s10.at (pc' := y4.pc)
           (by simp only [List.length_append, List.length_cons, List.length_nil, popSlots_length]; omega)
@@ -2547,7 +2610,7 @@ theorem compileStep_ok : ∀ (stp : FStep) (m : Nat) (ctx : Ctx) (n dep F : Nat)
         have hi1 : (i + 1).toNat = i.toNat + 1 := by
           have := vb.toNat_lt; rw [UInt64.toNat_add, UInt64.toNat_one]
           exact Nat.mod_eq_of_lt (by omega)
-        refine r_incMem c4 fun zf' cf' => r_jmp c5 ?_
+        refine r_incMem c4 (by rw [b4]; exact hi.slot_stk' (by omega) (by omega)) fun zf' cf' => r_jmp c5 ?_
         refine ih _ (i + 1) vs1 s2 (by omega) (t4.trans qt3) ?_ b4 r4 ?_ ?_ len1 ?_ ?_
         · simp only [jumpTo, q4, q3, zpc]; omega
         · simp [updS, b4, slotDisp_add, yi4]

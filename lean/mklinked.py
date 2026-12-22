@@ -48,16 +48,17 @@ for u, f in allp:
     o += [f'theorem {u}_{f}_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length)' + (f' ({args} : UInt64)' if ps else '') + ' (x0 : X)',
           f'    (hpc : x0.pc = addrOf (layout rom 0) Deep.{u}.{f}.name)',
           f'    (hR : Room (2 + frameSize Deep.{u}.{f}.params Deep.{u}.{f}.body + Deep.{u}.{f}.body.need)',
-          '      (x0.reg .rsp))',
+          '      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)',
           f'    (hregs : ∀ t, t < Deep.{u}.{f}.params.length → t < 6 →',
           f'      x0.reg (argRegs.getD t .rax) = [{", ".join(ps)}].getD t 0)',
           f'    (hstk : ∀ t, t < Deep.{u}.{f}.params.length → 6 ≤ t →',
           f'      x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [{", ".join(ps)}].getD t 0 ∧',
-          '      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :',
+          '      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧',
+          '      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :',
           f'    Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ({rhs} x0.st) x0) x0 := by',
           f'  have := program_ok rom rom_ok ham Deep.{u}.{f}',
           '    (by simp only [rom, ' + ', '.join(f'Deep.{x}.procs' for x in units) + ', List.mem_append, List.mem_cons,',
-          '      true_or, or_true]) _ x0 hpc rfl hR hregs hstk',
+          '      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk',
           f'  rwa [Equiv.{u}.{f}_eq] at this', '']
 o += ['end Snpfw.Linked', '']
 open(root + 'Linked.lean', 'w').write('\n'.join(o))

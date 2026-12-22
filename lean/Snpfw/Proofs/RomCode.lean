@@ -30,24 +30,24 @@ theorem rom_main_stack :
 theorem rom_main_code_outcome [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x0 : X)
     (hsh : ∀ x, x0.st.shared x = true → Region desc 4096 x ∨ Region bounce 0x10000 x ∨ Region ghcb_page 4096 x)
     (hpc : x0.pc = addrOf (layout rom 0) "fw_rom_main")
-    (hR : Room 178 (x0.reg .rsp)) :
+    (hR : Room 178 (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000) :
     Reaches (Program.code rom).toArray (fun z =>
       (∃ v s', rom_main x0.st = .ok v s' ∧ z.st = s' ∧ z.pc = AddrMap.dec (x0.stk (x0.reg .rsp)) ∧
-        HandedOver x0.st s' ∧ HandLast x0.st s') ∨
+        HandedOver x0.st s' ∧ HandLast x0.st s' ∧ z.reg .rsp = x0.reg .rsp + 8) ∨
       (∃ c, Halted (Program.code rom).toArray c z.st z ∧ c ∈ ([1, 2, 4, 5, 6, 7, 8, 9, 10] : List UInt64) ∧
         ∃ t, z.st.trace = x0.st.trace ++ t ∧ NoHand t ∧ ValidatesOnce t ∧ TouchesOK x0.st z.st)) x0 := by
   have h := Rom_rom_main_code ham x0 hpc (by
     have e : 2 + frameSize Deep.Rom.rom_main.params Deep.Rom.rom_main.body + Deep.Rom.rom_main.body.need = 178 := by
       have := rom_main_stack; omega
-    rw [e]; exact hR)
+    rw [e]; exact hR) htop
     (fun t ht => absurd ht (by simp [Deep.Rom.rom_main])) (fun t ht => absurd ht (by simp [Deep.Rom.rom_main]))
   refine h.mono fun z hz => ?_
   rcases rom_main_outcome x0.st hsh with ⟨v, s', e, hv⟩ | ⟨c, s', e, hc, hq⟩
   · rw [e] at hz
-    exact .inl ⟨v, s', e, hz.2.1, hz.1, hv, rom_main_ok_last _ _ _ e⟩
+    exact .inl ⟨v, s', e, hz.2.1, hz.1, hv, rom_main_ok_last _ _ _ e, hz.2.2.2.2.1⟩
   · rw [e] at hz
-    obtain ⟨h1, h2, h3⟩ := hz
-    exact .inr ⟨c, ⟨h1, h2, rfl⟩, hc, by rw [h3]; exact hq⟩
+    obtain ⟨h1, h2, h3, h4⟩ := hz
+    exact .inr ⟨c, ⟨h1, h2, rfl, h4⟩, hc, by rw [h3]; exact hq⟩
 
 
 /-- Runs of `c` are runs of `c ++ d`: they only fetch from `c`. -/
@@ -80,7 +80,7 @@ in RDI, having not handed over. -/
 theorem rom_entry_code_outcome [AddrMap] (ham : AddrMap.Ok romCode.length) (x0 : X)
     (hsh : ∀ x, x0.st.shared x = true → Region desc 4096 x ∨ Region bounce 0x10000 x ∨ Region ghcb_page 4096 x)
     (hpc : x0.pc = (Program.code rom).length) :
-    Reaches romCode.toArray (fun z => romCode.toArray[z.pc]? = some .callFail ∧
+    Reaches romCode.toArray (fun z => romCode.toArray[z.pc]? = some .callFail ∧ InStk (z.reg .rsp - 8) ∧
       ((HandedOver x0.st z.st ∧ HandLast x0.st z.st) ∨
         (z.reg .rdi ∈ ([1, 2, 4, 5, 6, 7, 8, 9, 10] : List UInt64) ∧
           ∃ t, z.st.trace = x0.st.trace ++ t ∧ NoHand t ∧ ValidatesOnce t ∧ TouchesOK x0.st z.st))) x0 := by
@@ -88,29 +88,31 @@ theorem rom_entry_code_outcome [AddrMap] (ham : AddrMap.Ok romCode.length) (x0 :
     simp [romCode, Program.romCode, entryCode]
   have ham' : AddrMap.Ok (Program.code rom).length := fun t ht => ham t (by omega)
   refine r_movImm (d := .rsp) (n := 0x80000) (by rw [hpc, ← Nat.add_zero (List.length _), romCode_at]; rfl) ?_
-  refine r_callProc (t := addrOf (layout rom 0) "fw_rom_main") (by rw [hpc, romCode_at]; rfl) ?_
+  refine r_callProc (t := addrOf (layout rom 0) "fw_rom_main") (by rw [hpc, romCode_at]; rfl)
+    (by simp only [upd, ↓reduceIte]; decide) ?_
   have hR : Room 178 ((upd (upd x0.reg .rsp 0x80000) .rsp (upd x0.reg .rsp 0x80000 .rsp - 8)) .rsp) := by
     simp only [upd, ↓reduceIte]; decide
   have h := rom_main_code_outcome ham'
     { x0 with pc := addrOf (layout rom 0) "fw_rom_main",
               reg := upd (upd x0.reg .rsp 0x80000) .rsp (upd x0.reg .rsp 0x80000 .rsp - 8),
               stk := updS x0.stk (upd x0.reg .rsp 0x80000 .rsp - 8) (AddrMap.ra (x0.pc + 1 + 1)) }
-    hsh rfl hR
+    hsh rfl hR (by simp only [upd, ↓reduceIte]; decide)
   refine (Reaches.append (d := entryCode (addrOf (layout rom 0) "fw_rom_main")) h).trans fun z hz => ?_
-  rcases hz with ⟨v, s', e, hs, hzpc, hv, hl⟩ | ⟨c, ⟨hc, hrdi, hst⟩, hcm, t, ht, hn⟩
+  rcases hz with ⟨v, s', e, hs, hzpc, hv, hl, hzsp⟩ | ⟨c, ⟨hc, hrdi, hst, hsp⟩, hcm, t, ht, hn⟩
   · simp only [upd, updS, ↓reduceIte, hpc] at hzpc
     rw [ham _ (by omega)] at hzpc
     have e2 : (Program.code rom).length + 1 + 1 = (Program.code rom).length + 2 := by omega
     have e3 : (Program.code rom).length + 1 + 1 + 1 = (Program.code rom).length + 3 := by omega
-    refine r_mov (d := .rdi) (s := .rax) ?_ (.done ⟨?_, .inl ?_⟩)
+    refine r_mov (d := .rdi) (s := .rax) ?_ (.done ⟨?_, ?_, .inl ?_⟩)
     · rw [hzpc, e2]; exact romCode_at 2
     · show romCode.toArray[z.pc + 1]? = _
       rw [hzpc, e3, romCode_at]; rfl
+    · simp only [upd, reduceCtorEq, ↓reduceIte, hzsp]; decide
     · show HandedOver x0.st z.st ∧ HandLast x0.st z.st
       rw [hs]; exact ⟨hv, hl⟩
   · have hlt : z.pc < (Program.code rom).length := by
       have := (Array.getElem?_eq_some_iff.mp hc).1; simpa using this
-    refine .done ⟨?_, .inr ⟨by rw [hrdi]; exact hcm, t, by rw [hst]; exact ht, by rw [hst]; exact hn⟩⟩
+    refine .done ⟨?_, hsp, .inr ⟨by rw [hrdi]; exact hcm, t, by rw [hst]; exact ht, by rw [hst]; exact hn⟩⟩
     simp only [List.getElem?_toArray, romCode, Program.romCode] at hc ⊢
     rw [List.getElem?_append_left hlt]; exact hc
 
@@ -135,15 +137,15 @@ theorem rom_entry_code_cut [AddrMap] (ham : AddrMap.Ok romCode.length) (x0 : X)
     (hsh : ∀ x, x0.st.shared x = true → Region desc 4096 x ∨ Region bounce 0x10000 x ∨ Region ghcb_page 4096 x)
     (hpc : x0.pc = (Program.code rom).length) :
     ReachesH romCode.toArray (fun z =>
-      (romCode.toArray[z.pc]? = some .callFail ∧ z.reg .rdi ∈ ([1, 2, 4, 5, 6, 7, 8, 9, 10] : List UInt64) ∧
+      (romCode.toArray[z.pc]? = some .callFail ∧ InStk (z.reg .rsp - 8) ∧ z.reg .rdi ∈ ([1, 2, 4, 5, 6, 7, 8, 9, 10] : List UInt64) ∧
         ∃ t, z.st.trace = x0.st.trace ++ t ∧ NoHand t ∧ ValidatesOnce t ∧ TouchesOK x0.st z.st) ∨
-      (AtHand romCode.toArray z ∧ HandsOverAt x0.st z)) x0 := by
+      (AtHand romCode.toArray z ∧ InStk (z.reg .rsp - 8) ∧ HandsOverAt x0.st z)) x0 := by
   refine ((rom_entry_code_outcome ham x0 hsh hpc).cut x0.st (Ext.refl _)
     ⟨[], by simp, fun _ h => nomatch h⟩).mono fun z ⟨he, hq, hz⟩ => ?_
   obtain ⟨t1, ht1, hn1⟩ := hq
-  rcases hz with ⟨hc, ⟨-, t, a, b, ht, -⟩ | hs⟩ | ⟨ha, hr⟩
+  rcases hz with ⟨hc, hsp, ⟨-, t, a, b, ht, -⟩ | hs⟩ | ⟨ha, hr⟩
   · exact (quiet_last ht ht1 hn1).elim
-  · exact .inl ⟨hc, hs⟩
+  · exact .inl ⟨hc, hsp, hs⟩
   · refine .inr ⟨ha, ?_⟩
     cases hr with
     | done hp => rw [AtHand] at ha; rw [ha] at hp; cases hp.1
@@ -153,11 +155,12 @@ theorem rom_entry_code_cut [AddrMap] (ham : AddrMap.Ok romCode.length) (x0 : X)
       rw [ha] at hc; cases hc
       have hall' := hall y ⟨_, ha, hy⟩
       cases hy with
-      | callPrim _ hrun _ _ _ =>
+      | callPrim h8 hrun _ _ _ =>
+        refine ⟨room_sub8 h8, ?_⟩
         simp only [PrimOp.run, Prim.handover, argRegs, List.map, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD_some, bind, EStateM.bind, pure, EStateM.pure] at hrun
         cases hrun
-        obtain ⟨f, ⟨-, hfp⟩, ⟨t2, ht2, hm2⟩, hs2⟩ := hall'.ext.exists
+        obtain ⟨f, ⟨-, -, hfp⟩, ⟨t2, ht2, hm2⟩, hs2⟩ := hall'.ext.exists
         simp only at ht2 hm2 hs2
         rcases hfp with ⟨hv, t, a, b, ht, hn⟩ | ⟨-, t', ht', hn'⟩
         · rcases List.eq_nil_or_concat t2 with h0 | ⟨t3, l, rfl⟩

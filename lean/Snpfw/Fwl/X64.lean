@@ -10,8 +10,9 @@ caller-saved registers and the stack below RSP, every outcome is allowed.  So a 
 all runs is a theorem about the real one.
 
 ASSUMPTIONS (docs/compiler.md):
-* the stack is its own memory, 8-byte words at the addresses the code uses, disjoint from
-  the firmware's memory (`X.stk` beside `X.st`);
+* the stack is a memory of its own here, 8-byte words (`X.stk` beside `X.st`).  Every access to it is to a
+  word of the ROM's stack pages (`InStk`); that the firmware's own accesses never are, and so that one memory
+  holding both is this model, is proved of the ROM (`Proofs/OneMemory.lean`);
 * `CALL fw_prim_fail` does not return (the firmware halts with the code in EDI);
 * the tables are read-only memory, disjoint from the stack and the firmware's memory;
 * `CALL fw_prim_*` (the others; RSP in the ROM's stack, aligned, with room: `Room`) returns with RBX, RBP, RSP, R12-R15 and the stack at and above RSP as they
@@ -134,18 +135,23 @@ of `rom/handlers.S` pushes. -/
 abbrev Room (k : Nat) (sp : UInt64) : Prop :=
   0x71040 + 8 * k ≤ sp.toNat ∧ sp.toNat % 8 = 0 ∧ sp.toNat ≤ 0x80000
 
+/-- `a` is a word of the ROM's stack: 8-byte aligned, in its pages (`0x71000` to `0x80000`).  Every access the
+compiled code makes to the stack is to such a word: the model has no step otherwise, and the compiler's proof
+(`Fwl/Correct.lean`) shows each access is.  So the stack's words do not overlap each other or anything else. -/
+abbrev InStk (a : UInt64) : Prop := 0x71000 ≤ a.toNat ∧ a.toNat < 0x80000 ∧ a.toNat % 8 = 0
+
 /-- What one instruction does. -/
 inductive IStep : Instr → X → X → Prop where
   | movImm {x d n} : IStep (.movImm d n) x { x with pc := x.pc + 1, reg := upd x.reg d n }
   | mov {x d s} : IStep (.mov d s) x { x with pc := x.pc + 1, reg := upd x.reg d (x.reg s) }
-  | load {x d disp} : IStep (.load d disp) x
+  | load {x d disp} : InStk (x.reg .rbp + disp) → IStep (.load d disp) x
       { x with pc := x.pc + 1, reg := upd x.reg d (x.stk (x.reg .rbp + disp)) }
-  | store {x disp s} : IStep (.store disp s) x
+  | store {x disp s} : InStk (x.reg .rbp + disp) → IStep (.store disp s) x
       { x with pc := x.pc + 1, stk := updS x.stk (x.reg .rbp + disp) (x.reg s) }
-  | push {x s} : s ≠ .rsp → IStep (.push s) x
+  | push {x s} : s ≠ .rsp → InStk (x.reg .rsp - 8) → IStep (.push s) x
       { x with pc := x.pc + 1, reg := upd x.reg .rsp (x.reg .rsp - 8),
                stk := updS x.stk (x.reg .rsp - 8) (x.reg s) }
-  | pop {x d} : d ≠ .rsp → IStep (.pop d) x
+  | pop {x d} : d ≠ .rsp → InStk (x.reg .rsp) → IStep (.pop d) x
       { x with pc := x.pc + 1, reg := upd (upd x.reg .rsp (x.reg .rsp + 8)) d (x.stk (x.reg .rsp)) }
   | alu {x op zf cf} : IStep (.alu op) x
       { x with pc := x.pc + 1, reg := upd x.reg .rax (op.eval (x.reg .rax) (x.reg .rcx)),
@@ -175,17 +181,17 @@ inductive IStep : Instr → X → X → Prop where
   | jnz {x off} : IStep (.jnz off) x { x with pc := if x.zf then x.pc + 1 else jumpTo x.pc off }
   | jmp {x off} : IStep (.jmp off) x { x with pc := jumpTo x.pc off }
   | jae {x off} : IStep (.jae off) x { x with pc := if x.cf then x.pc + 1 else jumpTo x.pc off }
-  | cmpMem {x disp} : IStep (.cmpMem disp) x
+  | cmpMem {x disp} : InStk (x.reg .rbp + disp) → IStep (.cmpMem disp) x
       { x with pc := x.pc + 1, zf := x.reg .rax == x.stk (x.reg .rbp + disp),
                cf := decide (x.reg .rax < x.stk (x.reg .rbp + disp)) }
-  | incMem {x disp zf cf} : IStep (.incMem disp) x
+  | incMem {x disp zf cf} : InStk (x.reg .rbp + disp) → IStep (.incMem disp) x
       { x with pc := x.pc + 1,
                stk := updS x.stk (x.reg .rbp + disp) (x.stk (x.reg .rbp + disp) + 1), zf := zf, cf := cf }
   /-- The return address is the next instruction's address, `AddrMap.ra`. -/
-  | callProc {x t} : IStep (.callProc t) x
+  | callProc {x t} : InStk (x.reg .rsp - 8) → IStep (.callProc t) x
       { x with pc := t, reg := upd x.reg .rsp (x.reg .rsp - 8),
                stk := updS x.stk (x.reg .rsp - 8) (AddrMap.ra (x.pc + 1)) }
-  | ret {x} : IStep .ret x
+  | ret {x} : InStk (x.reg .rsp) → IStep .ret x
       { x with pc := AddrMap.dec (x.stk (x.reg .rsp)), reg := upd x.reg .rsp (x.reg .rsp + 8) }
   | cmpImm {x n} : IStep (.cmpImm n) x
       { x with pc := x.pc + 1, zf := x.reg .rax == n, cf := decide (x.reg .rax < n) }

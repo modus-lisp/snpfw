@@ -315,16 +315,17 @@ theorem program_ok (ps : List Proc) (h : Program.Ok ps) (ham : AddrMap.Ok (Progr
     (p : Proc) (hp : p ∈ ps)
     (vs : List UInt64) (y : X) (hpc : y.pc = addrOf (layout ps 0) p.name)
     (hlen : vs.length = p.params.length)
-    (hR : Room (2 + frameSize p.params p.body + p.body.need) (y.reg .rsp))
+    (hR : Room (2 + frameSize p.params p.body + p.body.need) (y.reg .rsp)) (htop : (y.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < p.params.length → t < 6 → y.reg (argRegs.getD t .rax) = vs.getD t 0)
     (hstk : ∀ t, t < p.params.length → 6 ≤ t →
       y.stk (y.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = vs.getD t 0 ∧
-      (y.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (y.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (y.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (y.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (y.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code ps).toArray (Returns (Program.code ps).toArray (p.sem vs y.st) y) y := by
   have hseg := (seg_proc ps h.nodup p hp).at hpc.symm
   have hwf := Expr.okIn_wf ps h ham p.body (h.bodies p hp)
   have hr := proc_ok p.params (p.body.relink (addrOf (layout ps 0))) p.hv vs y hseg hlen
-    (by rw [frameSize, Expr.relink_lets, Expr.relink_need]; exact hR) hregs hstk
+    (by rw [frameSize, Expr.relink_lets, Expr.relink_need]; exact hR) htop hregs hstk
     (fun z hz hiz hnz => compile_ok _ _ _ _ 0 _ _ _ z hwf hz hiz
       (by unfold frameSize; omega) hnz)
   refine hr.mono fun z hz => ?_

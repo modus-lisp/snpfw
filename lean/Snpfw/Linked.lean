@@ -317,586 +317,625 @@ it returns the value to its caller; on `.error`, it halts at `fw_prim_fail` with
 theorem Fwcfg_bswap32_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Fwcfg.bswap32.name)
     (hR : Room (2 + frameSize Deep.Fwcfg.bswap32.params Deep.Fwcfg.bswap32.body + Deep.Fwcfg.bswap32.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Fwcfg.bswap32.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [x].getD t 0)
     (hstk : ∀ t, t < Deep.Fwcfg.bswap32.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [x].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Fwcfg.bswap32 x) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Fwcfg.bswap32
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Fwcfg.bswap32_eq] at this
 
 theorem Fwcfg_fwcfg_u32_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (item : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Fwcfg.fwcfg_u32.name)
     (hR : Room (2 + frameSize Deep.Fwcfg.fwcfg_u32.params Deep.Fwcfg.fwcfg_u32.body + Deep.Fwcfg.fwcfg_u32.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Fwcfg.fwcfg_u32.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [item].getD t 0)
     (hstk : ∀ t, t < Deep.Fwcfg.fwcfg_u32.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [item].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Fwcfg.fwcfg_u32 item) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Fwcfg.fwcfg_u32
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Fwcfg.fwcfg_u32_eq] at this
 
 theorem Fwcfg_store_be32_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (a v : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Fwcfg.store_be32.name)
     (hR : Room (2 + frameSize Deep.Fwcfg.store_be32.params Deep.Fwcfg.store_be32.body + Deep.Fwcfg.store_be32.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Fwcfg.store_be32.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [a, v].getD t 0)
     (hstk : ∀ t, t < Deep.Fwcfg.store_be32.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [a, v].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Fwcfg.store_be32 a v >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Fwcfg.store_be32
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Fwcfg.store_be32_eq] at this
 
 theorem Fwcfg_fwcfg_dma_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (desc bounce n : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Fwcfg.fwcfg_dma.name)
     (hR : Room (2 + frameSize Deep.Fwcfg.fwcfg_dma.params Deep.Fwcfg.fwcfg_dma.body + Deep.Fwcfg.fwcfg_dma.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Fwcfg.fwcfg_dma.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [desc, bounce, n].getD t 0)
     (hstk : ∀ t, t < Deep.Fwcfg.fwcfg_dma.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [desc, bounce, n].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Fwcfg.fwcfg_dma desc bounce n >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Fwcfg.fwcfg_dma
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Fwcfg.fwcfg_dma_eq] at this
 
 theorem Fwcfg_fwcfg_fetch_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (item size dst bounce bshift desc : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Fwcfg.fwcfg_fetch.name)
     (hR : Room (2 + frameSize Deep.Fwcfg.fwcfg_fetch.params Deep.Fwcfg.fwcfg_fetch.body + Deep.Fwcfg.fwcfg_fetch.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Fwcfg.fwcfg_fetch.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [item, size, dst, bounce, bshift, desc].getD t 0)
     (hstk : ∀ t, t < Deep.Fwcfg.fwcfg_fetch.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [item, size, dst, bounce, bshift, desc].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Fwcfg.fwcfg_fetch item size dst bounce bshift desc >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Fwcfg.fwcfg_fetch
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Fwcfg.fwcfg_fetch_eq] at this
 
 theorem Sha256_add32_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (a b : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.add32.name)
     (hR : Room (2 + frameSize Deep.Sha256.add32.params Deep.Sha256.add32.body + Deep.Sha256.add32.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.add32.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [a, b].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.add32.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [a, b].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Sha256.add32 a b) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.add32
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.add32_eq] at this
 
 theorem Sha256_rotr32_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x n : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.rotr32.name)
     (hR : Room (2 + frameSize Deep.Sha256.rotr32.params Deep.Sha256.rotr32.body + Deep.Sha256.rotr32.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.rotr32.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [x, n].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.rotr32.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [x, n].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Sha256.rotr32 x n) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.rotr32
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.rotr32_eq] at this
 
 theorem Sha256_ch_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x y z : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.ch.name)
     (hR : Room (2 + frameSize Deep.Sha256.ch.params Deep.Sha256.ch.body + Deep.Sha256.ch.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.ch.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [x, y, z].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.ch.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [x, y, z].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Sha256.ch x y z) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.ch
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.ch_eq] at this
 
 theorem Sha256_maj_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x y z : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.maj.name)
     (hR : Room (2 + frameSize Deep.Sha256.maj.params Deep.Sha256.maj.body + Deep.Sha256.maj.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.maj.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [x, y, z].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.maj.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [x, y, z].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Sha256.maj x y z) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.maj
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.maj_eq] at this
 
 theorem Sha256_bsig0_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.bsig0.name)
     (hR : Room (2 + frameSize Deep.Sha256.bsig0.params Deep.Sha256.bsig0.body + Deep.Sha256.bsig0.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.bsig0.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [x].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.bsig0.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [x].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Sha256.bsig0 x) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.bsig0
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.bsig0_eq] at this
 
 theorem Sha256_bsig1_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.bsig1.name)
     (hR : Room (2 + frameSize Deep.Sha256.bsig1.params Deep.Sha256.bsig1.body + Deep.Sha256.bsig1.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.bsig1.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [x].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.bsig1.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [x].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Sha256.bsig1 x) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.bsig1
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.bsig1_eq] at this
 
 theorem Sha256_ssig0_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.ssig0.name)
     (hR : Room (2 + frameSize Deep.Sha256.ssig0.params Deep.Sha256.ssig0.body + Deep.Sha256.ssig0.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.ssig0.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [x].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.ssig0.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [x].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Sha256.ssig0 x) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.ssig0
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.ssig0_eq] at this
 
 theorem Sha256_ssig1_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.ssig1.name)
     (hR : Room (2 + frameSize Deep.Sha256.ssig1.params Deep.Sha256.ssig1.body + Deep.Sha256.ssig1.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.ssig1.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [x].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.ssig1.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [x].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Sha256.ssig1 x) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.ssig1
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.ssig1_eq] at this
 
 theorem Sha256_pick8_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (j h0 h1 h2 h3 h4 h5 h6 h7 : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.pick8.name)
     (hR : Room (2 + frameSize Deep.Sha256.pick8.params Deep.Sha256.pick8.body + Deep.Sha256.pick8.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.pick8.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [j, h0, h1, h2, h3, h4, h5, h6, h7].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.pick8.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [j, h0, h1, h2, h3, h4, h5, h6, h7].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Sha256.pick8 j h0 h1 h2 h3 h4 h5 h6 h7) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.pick8
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.pick8_eq] at this
 
 theorem Sha256_padded_byte_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (src len plen k : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.padded_byte.name)
     (hR : Room (2 + frameSize Deep.Sha256.padded_byte.params Deep.Sha256.padded_byte.body + Deep.Sha256.padded_byte.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.padded_byte.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [src, len, plen, k].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.padded_byte.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [src, len, plen, k].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Sha256.padded_byte src len plen k) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.padded_byte
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.padded_byte_eq] at this
 
 theorem Sha256_padded_word_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (src len plen k : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.padded_word.name)
     (hR : Room (2 + frameSize Deep.Sha256.padded_word.params Deep.Sha256.padded_word.body + Deep.Sha256.padded_word.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.padded_word.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [src, len, plen, k].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.padded_word.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [src, len, plen, k].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Sha256.padded_word src len plen k) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.padded_word
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.padded_word_eq] at this
 
 theorem Sha256_sha256_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (src len dst : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Sha256.sha256.name)
     (hR : Room (2 + frameSize Deep.Sha256.sha256.params Deep.Sha256.sha256.body + Deep.Sha256.sha256.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Sha256.sha256.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [src, len, dst].getD t 0)
     (hstk : ∀ t, t < Deep.Sha256.sha256.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [src, len, dst].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Sha256.sha256 src len dst >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Sha256.sha256
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Sha256.sha256_eq] at this
 
 theorem Validate_ghcb_msr_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (req : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Validate.ghcb_msr.name)
     (hR : Room (2 + frameSize Deep.Validate.ghcb_msr.params Deep.Validate.ghcb_msr.body + Deep.Validate.ghcb_msr.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Validate.ghcb_msr.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [req].getD t 0)
     (hstk : ∀ t, t < Deep.Validate.ghcb_msr.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [req].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Validate.ghcb_msr req) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Validate.ghcb_msr
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Validate.ghcb_msr_eq] at this
 
 theorem Validate_psc_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (gpa op : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Validate.psc.name)
     (hR : Room (2 + frameSize Deep.Validate.psc.params Deep.Validate.psc.body + Deep.Validate.psc.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Validate.psc.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [gpa, op].getD t 0)
     (hstk : ∀ t, t < Deep.Validate.psc.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [gpa, op].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Validate.psc gpa op >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Validate.psc
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Validate.psc_eq] at this
 
 theorem Validate_validate_pages_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (base npages : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Validate.validate_pages.name)
     (hR : Room (2 + frameSize Deep.Validate.validate_pages.params Deep.Validate.validate_pages.body + Deep.Validate.validate_pages.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Validate.validate_pages.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [base, npages].getD t 0)
     (hstk : ∀ t, t < Deep.Validate.validate_pages.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [base, npages].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Validate.validate_pages base npages) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Validate.validate_pages
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Validate.validate_pages_eq] at this
 
 theorem Hashes_load16_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (a : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Hashes.load16.name)
     (hR : Room (2 + frameSize Deep.Hashes.load16.params Deep.Hashes.load16.body + Deep.Hashes.load16.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Hashes.load16.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [a].getD t 0)
     (hstk : ∀ t, t < Deep.Hashes.load16.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [a].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Hashes.load16 a) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Hashes.load16
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Hashes.load16_eq] at this
 
 theorem Hashes_guid_at_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (p gi : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Hashes.guid_at.name)
     (hR : Room (2 + frameSize Deep.Hashes.guid_at.params Deep.Hashes.guid_at.body + Deep.Hashes.guid_at.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Hashes.guid_at.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [p, gi].getD t 0)
     (hstk : ∀ t, t < Deep.Hashes.guid_at.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [p, gi].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Hashes.guid_at p gi) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Hashes.guid_at
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Hashes.guid_at_eq] at this
 
 theorem Hashes_bytes_eq_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (a b n : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Hashes.bytes_eq.name)
     (hR : Room (2 + frameSize Deep.Hashes.bytes_eq.params Deep.Hashes.bytes_eq.body + Deep.Hashes.bytes_eq.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Hashes.bytes_eq.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [a, b, n].getD t 0)
     (hstk : ∀ t, t < Deep.Hashes.bytes_eq.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [a, b, n].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Hashes.bytes_eq a b n) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Hashes.bytes_eq
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Hashes.bytes_eq_eq] at this
 
 theorem Hashes_find_hash_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (tbl area gi : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Hashes.find_hash.name)
     (hR : Room (2 + frameSize Deep.Hashes.find_hash.params Deep.Hashes.find_hash.body + Deep.Hashes.find_hash.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Hashes.find_hash.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [tbl, area, gi].getD t 0)
     (hstk : ∀ t, t < Deep.Hashes.find_hash.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [tbl, area, gi].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Hashes.find_hash tbl area gi) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Hashes.find_hash
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Hashes.find_hash_eq] at this
 
 theorem Hashes_verify_blob_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (tbl area gi src len dig : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Hashes.verify_blob.name)
     (hR : Room (2 + frameSize Deep.Hashes.verify_blob.params Deep.Hashes.verify_blob.body + Deep.Hashes.verify_blob.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Hashes.verify_blob.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [tbl, area, gi, src, len, dig].getD t 0)
     (hstk : ∀ t, t < Deep.Hashes.verify_blob.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [tbl, area, gi, src, len, dig].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Hashes.verify_blob tbl area gi src len dig) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Hashes.verify_blob
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Hashes.verify_blob_eq] at this
 
 theorem Linux_store_le_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (a v n : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Linux.store_le.name)
     (hR : Room (2 + frameSize Deep.Linux.store_le.params Deep.Linux.store_le.body + Deep.Linux.store_le.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Linux.store_le.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [a, v, n].getD t 0)
     (hstk : ∀ t, t < Deep.Linux.store_le.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [a, v, n].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Linux.store_le a v n >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Linux.store_le
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Linux.store_le_eq] at this
 
 theorem Linux_e820_entry_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (zp i addr size type : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Linux.e820_entry.name)
     (hR : Room (2 + frameSize Deep.Linux.e820_entry.params Deep.Linux.e820_entry.body + Deep.Linux.e820_entry.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Linux.e820_entry.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [zp, i, addr, size, type].getD t 0)
     (hstk : ∀ t, t < Deep.Linux.e820_entry.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [zp, i, addr, size, type].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Linux.e820_entry zp i addr size type >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Linux.e820_entry
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Linux.e820_entry_eq] at this
 
 theorem Linux_linux_zero_page_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (zp kbuf ibuf isize cbuf ramsize sd : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Linux.linux_zero_page.name)
     (hR : Room (2 + frameSize Deep.Linux.linux_zero_page.params Deep.Linux.linux_zero_page.body + Deep.Linux.linux_zero_page.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Linux.linux_zero_page.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [zp, kbuf, ibuf, isize, cbuf, ramsize, sd].getD t 0)
     (hstk : ∀ t, t < Deep.Linux.linux_zero_page.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [zp, kbuf, ibuf, isize, cbuf, ramsize, sd].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Linux.linux_zero_page zp kbuf ibuf isize cbuf ramsize sd >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Linux.linux_zero_page
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Linux.linux_zero_page_eq] at this
 
 theorem Linux_cc_blob_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (p cpuid secrets : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Linux.cc_blob.name)
     (hR : Room (2 + frameSize Deep.Linux.cc_blob.params Deep.Linux.cc_blob.body + Deep.Linux.cc_blob.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Linux.cc_blob.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [p, cpuid, secrets].getD t 0)
     (hstk : ∀ t, t < Deep.Linux.cc_blob.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [p, cpuid, secrets].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Linux.cc_blob p cpuid secrets >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Linux.cc_blob
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Linux.cc_blob_eq] at this
 
 theorem Linux_acpi_byte_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (n i : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Linux.acpi_byte.name)
     (hR : Room (2 + frameSize Deep.Linux.acpi_byte.params Deep.Linux.acpi_byte.body + Deep.Linux.acpi_byte.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Linux.acpi_byte.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [n, i].getD t 0)
     (hstk : ∀ t, t < Deep.Linux.acpi_byte.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [n, i].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Linux.acpi_byte n i) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Linux.acpi_byte
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Linux.acpi_byte_eq] at this
 
 theorem Linux_acpi_tables_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (n : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Linux.acpi_tables.name)
     (hR : Room (2 + frameSize Deep.Linux.acpi_tables.params Deep.Linux.acpi_tables.body + Deep.Linux.acpi_tables.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Linux.acpi_tables.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [n].getD t 0)
     (hstk : ∀ t, t < Deep.Linux.acpi_tables.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [n].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Linux.acpi_tables n >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Linux.acpi_tables
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Linux.acpi_tables_eq] at this
 
 theorem Boot_measured_boot_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (tbl area kbuf kcap ibuf icap cbuf ccap bounce bshift desc dig zp ram sd : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Boot.measured_boot.name)
     (hR : Room (2 + frameSize Deep.Boot.measured_boot.params Deep.Boot.measured_boot.body + Deep.Boot.measured_boot.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Boot.measured_boot.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [tbl, area, kbuf, kcap, ibuf, icap, cbuf, ccap, bounce, bshift, desc, dig, zp, ram, sd].getD t 0)
     (hstk : ∀ t, t < Deep.Boot.measured_boot.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [tbl, area, kbuf, kcap, ibuf, icap, cbuf, ccap, bounce, bshift, desc, dig, zp, ram, sd].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Boot.measured_boot tbl area kbuf kcap ibuf icap cbuf ccap bounce bshift desc dig zp ram sd) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Boot.measured_boot
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Boot.measured_boot_eq] at this
 
 theorem Rom_fresh_pages_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (base n : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Rom.fresh_pages.name)
     (hR : Room (2 + frameSize Deep.Rom.fresh_pages.params Deep.Rom.fresh_pages.body + Deep.Rom.fresh_pages.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Rom.fresh_pages.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [base, n].getD t 0)
     (hstk : ∀ t, t < Deep.Rom.fresh_pages.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [base, n].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Rom.fresh_pages base n >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Rom.fresh_pages
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Rom.fresh_pages_eq] at this
 
 theorem Rom_bios_pages_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (info : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Rom.bios_pages.name)
     (hR : Room (2 + frameSize Deep.Rom.bios_pages.params Deep.Rom.bios_pages.body + Deep.Rom.bios_pages.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Rom.bios_pages.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [info].getD t 0)
     (hstk : ∀ t, t < Deep.Rom.bios_pages.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [info].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Rom.bios_pages info >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Rom.bios_pages
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Rom.bios_pages_eq] at this
 
 theorem Rom_rom_main_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Rom.rom_main.name)
     (hR : Room (2 + frameSize Deep.Rom.rom_main.params Deep.Rom.rom_main.body + Deep.Rom.rom_main.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Rom.rom_main.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [].getD t 0)
     (hstk : ∀ t, t < Deep.Rom.rom_main.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Rom.rom_main) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Rom.rom_main
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Rom.rom_main_eq] at this
 
 theorem Rom_hexdigit_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (d : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Rom.hexdigit.name)
     (hR : Room (2 + frameSize Deep.Rom.hexdigit.params Deep.Rom.hexdigit.body + Deep.Rom.hexdigit.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Rom.hexdigit.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [d].getD t 0)
     (hstk : ∀ t, t < Deep.Rom.hexdigit.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [d].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((pure (Gen.Rom.hexdigit d) : M UInt64) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Rom.hexdigit
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Rom.hexdigit_eq] at this
 
 theorem Rom_put_hex_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (a n : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Rom.put_hex.name)
     (hR : Room (2 + frameSize Deep.Rom.put_hex.params Deep.Rom.put_hex.body + Deep.Rom.put_hex.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Rom.put_hex.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [a, n].getD t 0)
     (hstk : ∀ t, t < Deep.Rom.put_hex.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [a, n].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Rom.put_hex a n >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Rom.put_hex
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Rom.put_hex_eq] at this
 
 theorem Rom_measure_item_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (tag sitem ditem sitem2 ditem2 buf cap : UInt64) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Rom.measure_item.name)
     (hR : Room (2 + frameSize Deep.Rom.measure_item.params Deep.Rom.measure_item.body + Deep.Rom.measure_item.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Rom.measure_item.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [tag, sitem, ditem, sitem2, ditem2, buf, cap].getD t 0)
     (hstk : ∀ t, t < Deep.Rom.measure_item.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [tag, sitem, ditem, sitem2, ditem2, buf, cap].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Rom.measure_item tag sitem ditem sitem2 ditem2 buf cap >>= fun _ => pure 0) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Rom.measure_item
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Rom.measure_item_eq] at this
 
 theorem Rom_rom_measure_code [AddrMap] (ham : AddrMap.Ok (Program.code rom).length) (x0 : X)
     (hpc : x0.pc = addrOf (layout rom 0) Deep.Rom.rom_measure.name)
     (hR : Room (2 + frameSize Deep.Rom.rom_measure.params Deep.Rom.rom_measure.body + Deep.Rom.rom_measure.body.need)
-      (x0.reg .rsp))
+      (x0.reg .rsp)) (htop : (x0.reg .rsp).toNat + 8 ≤ 0x80000)
     (hregs : ∀ t, t < Deep.Rom.rom_measure.params.length → t < 6 →
       x0.reg (argRegs.getD t .rax) = [].getD t 0)
     (hstk : ∀ t, t < Deep.Rom.rom_measure.params.length → 6 ≤ t →
       x0.stk (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))) = [].getD t 0 ∧
-      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6)) :
+      (x0.reg .rsp + (8 + 8 * UInt64.ofNat (t - 6))).toNat = (x0.reg .rsp).toNat + 8 + 8 * (t - 6) ∧
+      (x0.reg .rsp).toNat + 8 + 8 * (t - 6) < 0x80000) :
     Reaches (Program.code rom).toArray (Returns (Program.code rom).toArray ((Gen.Rom.rom_measure) x0.st) x0) x0 := by
   have := program_ok rom rom_ok ham Deep.Rom.rom_measure
     (by simp only [rom, Deep.Fwcfg.procs, Deep.Sha256.procs, Deep.Validate.procs, Deep.Hashes.procs, Deep.Linux.procs, Deep.Boot.procs, Deep.Rom.procs, List.mem_append, List.mem_cons,
-      true_or, or_true]) _ x0 hpc rfl hR hregs hstk
+      true_or, or_true]) _ x0 hpc rfl hR htop hregs hstk
   rwa [Equiv.Rom.rom_measure_eq] at this
 
 end Snpfw.Linked

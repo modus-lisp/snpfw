@@ -73,13 +73,13 @@ byte `b`.  Flags the manual leaves undefined, or the code never reads, may be an
 inductive MExec (img : List Piece) (b next : Nat) : MInstr → MX → MX → Prop where
   | movabs {m r imm} : MExec img b next (.movabs r imm) m { m with rip := next, reg := updN m.reg r imm }
   | movRR {m d s} : MExec img b next (.movRR d s) m { m with rip := next, reg := updN m.reg d (m.reg s) }
-  | movLoad {m r disp} : MExec img b next (.movLoad r disp) m
+  | movLoad {m r disp} : InStk (m.reg 5 + disp) → MExec img b next (.movLoad r disp) m
       { m with rip := next, reg := updN m.reg r (m.stk (m.reg 5 + disp)) }
-  | movStore {m disp r} : MExec img b next (.movStore disp r) m
+  | movStore {m disp r} : InStk (m.reg 5 + disp) → MExec img b next (.movStore disp r) m
       { m with rip := next, stk := updS m.stk (m.reg 5 + disp) (m.reg r) }
-  | push {m r} : MExec img b next (.push r) m
+  | push {m r} : InStk (m.reg 4 - 8) → MExec img b next (.push r) m
       { m with rip := next, reg := updN m.reg 4 (m.reg 4 - 8), stk := updS m.stk (m.reg 4 - 8) (m.reg r) }
-  | pop {m r} : MExec img b next (.pop r) m
+  | pop {m r} : InStk (m.reg 4) → MExec img b next (.pop r) m
       { m with rip := next, reg := updN (updN m.reg 4 (m.reg 4 + 8)) r (m.stk (m.reg 4)) }
   | alu {m op zf cf} : MExec img b next (.alu op) m
       { m with rip := next, reg := updN m.reg 0 (aluVal op (m.reg 0) (m.reg 1)), zf := zf, cf := cf }
@@ -87,7 +87,7 @@ inductive MExec (img : List Piece) (b next : Nat) : MInstr → MX → MX → Pro
       { m with rip := next, reg := updN m.reg 4 (m.reg 4 - n), zf := zf, cf := cf }
   | addRsp {m n zf cf} : MExec img b next (.addRsp n) m
       { m with rip := next, reg := updN m.reg 4 (m.reg 4 + n), zf := zf, cf := cf }
-  | call {m t} : MExec img b next (.call t) m
+  | call {m t} : InStk (m.reg 4 - 8) → MExec img b next (.call t) m
       { m with rip := ripOf t, reg := updN m.reg 4 (m.reg 4 - 8),
                stk := updS m.stk (m.reg 4 - 8) (UInt64.ofNat next) }
   /-- A primitive without a routine in the image (`vmgexit_msr`, `pvalidate`): as
@@ -113,13 +113,13 @@ inductive MExec (img : List Piece) (b next : Nat) : MInstr → MX → MX → Pro
   | jcc {m cc t} : MExec img b next (.jcc cc t) m
       { m with rip := if cc.holds m.zf m.cf then ripOf t else next }
   | jmp {m t} : MExec img b next (.jmp t) m { m with rip := ripOf t }
-  | cmpMem {m disp} : MExec img b next (.cmpMem disp) m
+  | cmpMem {m disp} : InStk (m.reg 5 + disp) → MExec img b next (.cmpMem disp) m
       { m with rip := next, zf := m.reg 0 == m.stk (m.reg 5 + disp),
                cf := decide (m.reg 0 < m.stk (m.reg 5 + disp)) }
-  | addMem1 {m disp zf cf} : MExec img b next (.addMem1 disp) m
+  | addMem1 {m disp zf cf} : InStk (m.reg 5 + disp) → MExec img b next (.addMem1 disp) m
       { m with rip := next, stk := updS m.stk (m.reg 5 + disp) (m.stk (m.reg 5 + disp) + 1),
                zf := zf, cf := cf }
-  | ret {m} : MExec img b next .ret m
+  | ret {m} : InStk (m.reg 4) → MExec img b next .ret m
       { m with rip := (m.stk (m.reg 4)).toNat, reg := updN m.reg 4 (m.reg 4 + 8) }
   | cmpImm {m n} : MExec img b next (.cmpImm n) m
       { m with rip := next, zf := m.reg 0 == n, cf := decide (m.reg 0 < n) }

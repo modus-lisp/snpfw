@@ -53,21 +53,21 @@ theorem instr_sim (code : List Instr) (b : Nat) (henc : encOk code = true) (htab
   | mov =>
     refine MReaches.one hb' (decodeL_one hdec) ⟨_, .movRR⟩ fun m' hx => ?_
     cases hx; exact .done ⟨_, .mov, hn, updN_agree hR.reg _ (hR.reg _), hR.zf, hR.cf, hR.stk, hR.st⟩
-  | load =>
-    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .movLoad⟩ fun m' hx => ?_
-    cases hx; exact .done ⟨_, .load, hn, updN_agree hR.reg _ (by rw [hR.stk, hr5]), hR.zf, hR.cf,
+  | load hk =>
+    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .movLoad (by rw [hr5]; exact hk)⟩ fun m' hx => ?_
+    cases hx; exact .done ⟨_, .load hk, hn, updN_agree hR.reg _ (by rw [hR.stk, hr5]), hR.zf, hR.cf,
       hR.stk, hR.st⟩
-  | store =>
-    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .movStore⟩ fun m' hx => ?_
-    cases hx; exact .done ⟨_, .store, hn, hR.reg, hR.zf, hR.cf, by simp only; rw [hR.stk, hr5, hR.reg],
+  | store hk =>
+    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .movStore (by rw [hr5]; exact hk)⟩ fun m' hx => ?_
+    cases hx; exact .done ⟨_, .store hk, hn, hR.reg, hR.zf, hR.cf, by simp only; rw [hR.stk, hr5, hR.reg],
       hR.st⟩
-  | push hs =>
-    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .push⟩ fun m' hx => ?_
-    cases hx; exact .done ⟨_, .push hs, hn, updN_agree hR.reg .rsp (by rw [hr4]), hR.zf, hR.cf,
+  | push hs hk =>
+    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .push (by rw [hr4]; exact hk)⟩ fun m' hx => ?_
+    cases hx; exact .done ⟨_, .push hs hk, hn, updN_agree hR.reg .rsp (by rw [hr4]), hR.zf, hR.cf,
       by simp only; rw [hR.stk, hr4, hR.reg], hR.st⟩
-  | pop hd =>
-    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .pop⟩ fun m' hx => ?_
-    cases hx; exact .done ⟨_, .pop hd, hn, updN_agree (updN_agree hR.reg .rsp (by rw [hr4])) _
+  | pop hd hk =>
+    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .pop (by rw [hr4]; exact hk)⟩ fun m' hx => ?_
+    cases hx; exact .done ⟨_, .pop hd hk, hn, updN_agree (updN_agree hR.reg .rsp (by rw [hr4])) _
       (by rw [hR.stk, hr4]), hR.zf, hR.cf, hR.stk, hR.st⟩
   | alu =>
     refine MReaches.one hb' (decodeL_one hdec) ⟨_, .alu (zf := false) (cf := false)⟩ fun m' hx => ?_
@@ -103,12 +103,17 @@ theorem instr_sim (code : List Instr) (b : Nat) (henc : encOk code = true) (htab
         simp [image, encFrom_length, bytes]
       have hn5 : m.rip + 5 = bpos code b (x.pc + 1) := by simpa [Instr.size] using hn
       have hnl : m.rip + 5 < 2 ^ 64 := by rw [hn5, hpos _ (by omega)]; exact hlt _
-      refine MReaches.one hb' (decodeL_one hdec) ⟨_, .call⟩ fun m1 hx => ?_
+      have hs8 : InStk (m.reg 4 - 8) := by
+        rw [hr4]; unfold Room at h8
+        have e : (x.reg .rsp - 8).toNat = (x.reg .rsp).toNat - 8 :=
+          UInt64.toNat_sub_of_le _ _ (by rw [UInt64.le_iff_toNat_le]; show 8 ≤ _; omega)
+        unfold InStk; rw [e]; omega
+      refine MReaches.one hb' (decodeL_one hdec) ⟨_, .call hs8⟩ fun m1 hx => ?_
       cases hx
       obtain ⟨rest, hrest⟩ := routine_at code p hp
       have hr1 : ripOf ((b + tabAt code p.sym : Nat) : Int) = b + tabAt code p.sym := ripOf_nat _ (by omega)
       simp only [Instr.size]
-      refine MReaches.trans (routine_ok p hp (fun e => hnh (by rw [e])) (rest := rest) ?_ ?_ ?_) ?_
+      refine MReaches.trans (routine_ok p hp (fun e => hnh (by rw [e])) (rest := rest) ?_ (by simpa [updN] using hs8) ?_ ?_) ?_
       · simp only [hr1]; omega
       · simp only [hr1]; omega
       · simp only [hr1, Nat.add_sub_cancel_left]; exact hrest
@@ -185,24 +190,24 @@ theorem instr_sim (code : List Instr) (b : Nat) (henc : encOk code = true) (htab
     cases hx
     exact .done ⟨_, .jmp, by simp only; rw [ripOf_nat _ (hlt _), hpos _ ht], hR.reg, hR.zf, hR.cf,
       hR.stk, hR.st⟩
-  | cmpMem =>
-    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .cmpMem⟩ fun m' hx => ?_
-    cases hx; exact .done ⟨_, .cmpMem, hn, hR.reg, by simp only; rw [hr0, hr5, hR.stk],
+  | cmpMem hk =>
+    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .cmpMem (by rw [hr5]; exact hk)⟩ fun m' hx => ?_
+    cases hx; exact .done ⟨_, .cmpMem hk, hn, hR.reg, by simp only; rw [hr0, hr5, hR.stk],
       by simp only; rw [hr0, hr5, hR.stk], hR.stk, hR.st⟩
-  | incMem =>
-    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .addMem1 (zf := false) (cf := false)⟩ fun m' hx => ?_
-    cases hx; exact .done ⟨_, .incMem, hn, hR.reg, rfl, rfl, by simp only; rw [hr5, hR.stk], hR.st⟩
-  | @callProc _ t =>
+  | incMem hk =>
+    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .addMem1 (zf := false) (cf := false) (by rw [hr5]; exact hk)⟩ fun m' hx => ?_
+    cases hx; exact .done ⟨_, .incMem hk, hn, hR.reg, rfl, rfl, by simp only; rw [hr5, hR.stk], hR.st⟩
+  | @callProc _ t hk =>
     simp only [tgtOk, decide_eq_true_eq] at ht
-    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .call⟩ fun m' hx => ?_
+    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .call (by rw [hr4]; exact hk)⟩ fun m' hx => ?_
     cases hx
-    exact .done ⟨_, .callProc, by simp only; rw [ripOf_nat _ (hlt _), hpos _ ht],
+    exact .done ⟨_, .callProc hk, by simp only; rw [ripOf_nat _ (hlt _), hpos _ ht],
       updN_agree hR.reg .rsp (by rw [hr4]), hR.zf, hR.cf,
       by simp only; rw [hR.stk, hr4]; congr 1; exact congrArg UInt64.ofNat hn, hR.st⟩
-  | ret =>
-    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .ret⟩ fun m' hx => ?_
+  | ret hk =>
+    refine MReaches.one hb' (decodeL_one hdec) ⟨_, .ret (by rw [hr4]; exact hk)⟩ fun m' hx => ?_
     cases hx
-    exact .done ⟨_, .ret, by simp only; rw [show (AddrMap.dec (x.stk (x.reg .rsp)) : Nat) =
+    exact .done ⟨_, .ret hk, by simp only; rw [show (AddrMap.dec (x.stk (x.reg .rsp)) : Nat) =
       bdec code b (x.stk (x.reg .rsp)) from rfl, bpos_bdec, hR.stk, hr4],
       updN_agree hR.reg .rsp (by rw [hr4]), hR.zf, hR.cf, hR.stk, hR.st⟩
   | cmpImm =>

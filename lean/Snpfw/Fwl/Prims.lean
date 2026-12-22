@@ -30,12 +30,12 @@ theorem MReaches.at {img : List Piece} {b : Nat} {P : MX → Prop} {m : MX} {r :
 
 /-- The routine's last `ret`. -/
 theorem ret_done {img : List Piece} {b : Nat} {p : PrimOp} {m0 m : MX} {r : Nat} {v : UInt64} {s' : St}
-    (hrip : m.rip = r) (hb : b ≤ r) (hd : decode r (img.drop (r - b)) = some (.ret, 1))
+    (hs : InStk (m0.reg 4)) (hrip : m.rip = r) (hb : b ≤ r) (hd : decode r (img.drop (r - b)) = some (.ret, 1))
     (hrun : p.run (argRegs.map fun r => m0.reg r.num) m0.st = .ok v s') (hst : m.st = s')
     (hv : p.hasValue = true → m.reg 0 = v)
     (hr : ∀ r : Reg, r ≠ .rax → r ≠ .rdx → r ≠ .rsp → m.reg r.num = m0.reg r.num)
     (h4 : m.reg 4 = m0.reg 4) (hstk : m.stk = m0.stk) : MReaches img b (PrimDone p m0) m :=
-  MReaches.at hrip hb hd ⟨_, .ret⟩ fun m' h => by
+  MReaches.at hrip hb hd ⟨_, .ret (by rw [h4]; exact hs)⟩ fun m' h => by
     cases h
     exact .done ⟨v, s', hrun, hst, hv, fun q h0 h2 h4' => by
       have : q.num ≠ 4 := fun e => h4' (Reg.num_inj (q := .rsp) e)
@@ -53,7 +53,7 @@ theorem drop_at {img rest : List Piece} {b A : Nat} {R : List UInt8} (hb : b ≤
     img.drop (r - b) = (bytes R ++ rest).drop k := by
   rw [← himg, List.drop_drop]; congr 1; omega
 
-theorem routine_load8 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip)
+theorem routine_load8 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip) (hs : InStk (m0.reg 4))
     (himg : img.drop (m0.rip - b) = bytes ((PrimOp.load8).routine.getD []) ++ rest) :
     MReaches img b (PrimDone .load8 m0) m0 := by
   have at_ := drop_at hb himg
@@ -61,14 +61,14 @@ theorem routine_load8 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0
   refine MReaches.at (len := 4) rfl hb (by rw [himg]; dec_at) ⟨_, .loadZx8 hrun⟩ fun m1 h1 => ?_
   cases h1 with | loadZx8 h' => ?_
   rw [hrun] at h'; cases h'
-  refine ret_done (r := m0.rip + 4) rfl (by omega) (by rw [at_ _ 4 rfl]; dec_at) (v := v) (s' := s')
+  refine ret_done (r := m0.rip + 4) hs rfl (by omega) (by rw [at_ _ 4 rfl]; dec_at) (v := v) (s' := s')
     (by simpa [PrimOp.run, argRegs, Reg.num] using hrun) rfl (fun _ => by simp [updN])
     (fun q h0 _ _ => ?_) (by simp [updN]) rfl
   have : q.num ≠ 0 := fun e => h0 (Reg.num_inj (q := .rax) e)
   simp [updN, this]
 
 
-theorem routine_load64 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip)
+theorem routine_load64 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip) (hs : InStk (m0.reg 4))
     (himg : img.drop (m0.rip - b) = bytes ((PrimOp.load64).routine.getD []) ++ rest) :
     MReaches img b (PrimDone .load64 m0) m0 := by
   have at_ := drop_at hb himg
@@ -76,13 +76,13 @@ theorem routine_load64 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m
   refine MReaches.at (len := 3) rfl hb (by rw [himg]; dec_at) ⟨_, .loadRdi hrun⟩ fun m1 h1 => ?_
   cases h1 with | loadRdi h' => ?_
   rw [hrun] at h'; cases h'
-  refine ret_done (r := m0.rip + 3) rfl (by omega) (by rw [at_ _ 3 rfl]; dec_at) (v := v) (s' := s')
+  refine ret_done (r := m0.rip + 3) hs rfl (by omega) (by rw [at_ _ 3 rfl]; dec_at) (v := v) (s' := s')
     (by simpa [PrimOp.run, argRegs, Reg.num] using hrun) rfl (fun _ => by simp [updN])
     (fun q h0 _ _ => ?_) (by simp [updN]) rfl
   have : q.num ≠ 0 := fun e => h0 (Reg.num_inj (q := .rax) e)
   simp [updN, this]
 
-theorem routine_store8 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip)
+theorem routine_store8 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip) (hs : InStk (m0.reg 4))
     (himg : img.drop (m0.rip - b) = bytes ((PrimOp.store8).routine.getD []) ++ rest) :
     MReaches img b (PrimDone .store8 m0) m0 := by
   have at_ := drop_at hb himg
@@ -90,14 +90,14 @@ theorem routine_store8 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m
   refine MReaches.at (len := 3) rfl hb (by rw [himg]; dec_at) ⟨_, .store8Rdi hrun⟩ fun m1 h1 => ?_
   cases h1 with | store8Rdi h' => ?_
   rw [hrun] at h'; cases h'
-  refine ret_done (r := m0.rip + 3) rfl (by omega) (by rw [at_ _ 3 rfl]; dec_at) (v := 0) (s' := s')
+  refine ret_done (r := m0.rip + 3) hs rfl (by omega) (by rw [at_ _ 3 rfl]; dec_at) (v := 0) (s' := s')
     (by simp only [PrimOp.run, argRegs, Reg.num, List.map, List.getD_cons_succ, List.getD_cons_zero]
         show EStateM.bind _ (fun _ => pure 0) _ = _
         simp only [EStateM.bind, hrun]; rfl) rfl (fun h => by simp [PrimOp.hasValue] at h)
     (fun q _ _ _ => rfl) rfl rfl
 
 
-theorem routine_store64 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip)
+theorem routine_store64 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip) (hs : InStk (m0.reg 4))
     (himg : img.drop (m0.rip - b) = bytes ((PrimOp.store64).routine.getD []) ++ rest) :
     MReaches img b (PrimDone .store64 m0) m0 := by
   have at_ := drop_at hb himg
@@ -105,7 +105,7 @@ theorem routine_store64 {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ 
   refine MReaches.at (len := 3) rfl hb (by rw [himg]; dec_at) ⟨_, .storeRdi hrun⟩ fun m1 h1 => ?_
   cases h1 with | storeRdi h' => ?_
   rw [hrun] at h'; cases h'
-  refine ret_done (r := m0.rip + 3) rfl (by omega) (by rw [at_ _ 3 rfl]; dec_at) (v := 0) (s' := s')
+  refine ret_done (r := m0.rip + 3) hs rfl (by omega) (by rw [at_ _ 3 rfl]; dec_at) (v := 0) (s' := s')
     (by simp only [PrimOp.run, argRegs, Reg.num, List.map, List.getD_cons_succ, List.getD_cons_zero]
         show EStateM.bind _ (fun _ => pure 0) _ = _
         simp only [EStateM.bind, hrun]; rfl) rfl (fun h => by simp [PrimOp.hasValue] at h)
@@ -133,7 +133,7 @@ set_option hygiene false in
 /-- The `ret` at byte `k`: the run and the registers left to prove. -/
 macro "ret_at" k:term "," v:term : tactic =>
   `(tactic| (
-    refine ret_done (r := A + $k) (v := $v) (by first | omega | (dsimp only <;> omega)) (by omega)
+    refine ret_done (r := A + $k) (v := $v) hs (by first | omega | (dsimp only <;> omega)) (by omega)
       (by rw [at_ _ $k rfl]; dec_at) ?_ rfl ?_ ?_ (by simp [updN]) rfl))
 
 /-- No register but RAX and RDX changed. -/
@@ -150,7 +150,7 @@ theorem run_unit {m : M Unit} {s s' : St} (h : m s = .ok () s') :
   show EStateM.bind _ (fun _ => pure 0) _ = _
   simp only [EStateM.bind, h]; rfl
 
-theorem routine_ioOut {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip)
+theorem routine_ioOut {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip) (hs : InStk (m0.reg 4))
     (hA : m0.rip + 32 ≤ 2 ^ 64)
     (himg : img.drop (m0.rip - b) = bytes ((PrimOp.ioOut).routine.getD []) ++ rest) :
     MReaches img b (PrimDone .ioOut m0) m0 := by
@@ -195,7 +195,7 @@ theorem routine_ioOut {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0
       · regs_ok
 
 
-theorem routine_ioIn {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip)
+theorem routine_ioIn {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.rip) (hs : InStk (m0.reg 4))
     (hA : m0.rip + 31 ≤ 2 ^ 64)
     (himg : img.drop (m0.rip - b) = bytes ((PrimOp.ioIn).routine.getD []) ++ rest) :
     MReaches img b (PrimDone .ioIn m0) m0 := by
@@ -238,18 +238,18 @@ theorem routine_ioIn {img rest : List Piece} {b : Nat} {m0 : MX} (hb : b ≤ m0.
 but the hand-over's, which does not return. -/
 theorem routine_ok (p : PrimOp) (hp : p.routine.isSome = true) (hh : p ≠ .handover)
     {img rest : List Piece} {b : Nat}
-    {m0 : MX} (hb : b ≤ m0.rip) (hA : m0.rip + (p.routine.getD []).length ≤ 2 ^ 64)
+    {m0 : MX} (hb : b ≤ m0.rip) (hs : InStk (m0.reg 4)) (hA : m0.rip + (p.routine.getD []).length ≤ 2 ^ 64)
     (himg : img.drop (m0.rip - b) = bytes (p.routine.getD []) ++ rest) :
     MReaches img b (PrimDone p m0) m0 := by
   cases p
   all_goals first
     | (simp [PrimOp.routine] at hp; done)
-    | exact routine_ioOut hb (by simpa [PrimOp.routine] using hA) himg
-    | exact routine_ioIn hb (by simpa [PrimOp.routine] using hA) himg
-    | exact routine_load8 hb himg
-    | exact routine_load64 hb himg
-    | exact routine_store8 hb himg
-    | exact routine_store64 hb himg
+    | exact routine_ioOut hb hs (by simpa [PrimOp.routine] using hA) himg
+    | exact routine_ioIn hb hs (by simpa [PrimOp.routine] using hA) himg
+    | exact routine_load8 hb hs himg
+    | exact routine_load64 hb hs himg
+    | exact routine_store8 hb hs himg
+    | exact routine_store64 hb hs himg
     | exact absurd rfl hh
 
 /-- The routine of `p` is at `tabAt code p.sym` in the image. -/

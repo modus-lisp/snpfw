@@ -52,7 +52,7 @@ images. -/
 theorem rom_entry_call (b : Nat) (hb : b + (image RomCode.romCode).length < 2 ^ 64) (m : MX)
     (hsh : ∀ x, m.st.shared x = true → Region desc 4096 x ∨ Region bounce 0x10000 x ∨ Region ghcb_page 4096 x)
     (hpc : m.rip = b + codeAt RomCode.romCode (Program.code rom).length) :
-    MReaches (image RomCode.romCode) b (fun m' => b ≤ m'.rip ∧
+    MReaches (image RomCode.romCode) b (fun m' => b ≤ m'.rip ∧ InStk (m'.reg 4 - 8) ∧
       ((decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) =
           some (.call ((b + tabAt RomCode.romCode "fw_prim_fail" : Nat) : Int), 5) ∧
         m'.reg 7 ∈ ([1, 2, 4, 5, 6, 7, 8, 9, 10] : List UInt64) ∧
@@ -74,7 +74,8 @@ theorem rom_entry_call (b : Nat) (hb : b + (image RomCode.romCode).length < 2 ^ 
     fun m' ⟨z, hz, hp⟩ => ?_
   have h7 := hz.reg .rdi
   have h6 := hz.reg .rsi
-  simp only [Reg.num] at h7 h6
+  have h4 := hz.reg .rsp
+  simp only [Reg.num] at h7 h6 h4
   have key : ∀ i, RomCode.romCode.toArray[z.pc]? = some i →
       b ≤ m'.rip ∧ decodeL m'.rip ((image RomCode.romCode).drop (m'.rip - b)) (i.mach z.pc
         (fun t => b + codeAt RomCode.romCode t) (fun nm => b + tabAt RomCode.romCode nm)).length =
@@ -93,13 +94,13 @@ theorem rom_entry_call (b : Nat) (hb : b + (image RomCode.romCode).length < 2 ^ 
     rw [show codeAt RomCode.romCode z.pc = m'.rip - b by omega,
       show b + (m'.rip - b) = m'.rip by omega] at hdec
     exact ⟨by omega, hdec⟩
-  rcases hp with ⟨hc, hd, t, ht, hn⟩ | ⟨ha, hv⟩
+  rcases hp with ⟨hc, hsp, hd, t, ht, hn⟩ | ⟨ha, hsp, hv⟩
   · obtain ⟨hb', hdec⟩ := key _ hc
-    exact ⟨hb', .inl ⟨decodeL_one hdec, by rw [h7]; exact hd, t, by rw [hz.st]; exact ht,
+    exact ⟨hb', by rw [h4]; exact hsp, .inl ⟨decodeL_one hdec, by rw [h7]; exact hd, t, by rw [hz.st]; exact ht,
       by rw [hz.st]; exact hn⟩⟩
   · obtain ⟨hb', hdec⟩ := key _ ha
     simp only [Instr.mach, PrimOp.routine, Option.isSome_some, if_true] at hdec
-    refine ⟨hb', .inr ⟨decodeL_one hdec, ?_⟩⟩
+    refine ⟨hb', by rw [h4]; exact hsp, .inr ⟨decodeL_one hdec, ?_⟩⟩
     rw [h7, h6, hz.st]; exact hv
 
 /-- The run has stopped: at the `hlt` of `fw_prim_fail`'s routine, with COM1 written
@@ -129,12 +130,12 @@ theorem rom_entry_machine (b : Nat) (hb : b + (image RomCode.romCode).length < 2
     (hpc : m.rip = b + codeAt RomCode.romCode (Program.code rom).length) :
     MReaches (image RomCode.romCode) b
       (fun m' => Entered m.st m' ∨ Stopped (image RomCode.romCode) b m.st m') m := by
-  refine (rom_entry_call b hb m hsh hpc).trans fun m' ⟨hb', hp⟩ => ?_
+  refine (rom_entry_call b hb m hsh hpc).trans fun m' ⟨hb', hsp, hp⟩ => ?_
   rcases hp with ⟨hdec, hc, hq⟩ | ⟨hdec, hv⟩
   · obtain ⟨rest, hat⟩ := fail_at RomCode.romCode
     have hroom := fail_room RomCode.romCode
     generalize hT : tabAt RomCode.romCode "fw_prim_fail" = T at *
-    refine MReaches.at (r := m'.rip) (len := 5) rfl hb' hdec ⟨_, .call⟩ fun m1 h1 => ?_
+    refine MReaches.at (r := m'.rip) (len := 5) rfl hb' hdec ⟨_, .call hsp⟩ fun m1 h1 => ?_
     cases h1
     have hr : ripOf ((b + T : Nat) : Int) = b + T := by
       unfold ripOf; rw [Int.emod_eq_of_lt (by omega) (by omega)]; rfl
@@ -153,7 +154,7 @@ theorem rom_entry_machine (b : Nat) (hb : b + (image RomCode.romCode).length < 2
     have hil : sizes RomCode.romCode + routines.length ≤ (image RomCode.romCode).length := by
       simp [image, encFrom_length, Fwl.bytes]
     generalize hT : tabAt RomCode.romCode PrimOp.handover.sym = T at *
-    refine MReaches.at (r := m'.rip) (len := 5) rfl hb' hdec ⟨_, .call⟩ fun m1 h1 => ?_
+    refine MReaches.at (r := m'.rip) (len := 5) rfl hb' hdec ⟨_, .call hsp⟩ fun m1 h1 => ?_
     cases h1
     have hr : ripOf ((b + T : Nat) : Int) = b + T := by
       unfold ripOf; rw [Int.emod_eq_of_lt (by omega) (by omega)]; rfl
