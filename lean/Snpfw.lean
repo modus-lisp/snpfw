@@ -69,7 +69,9 @@ import Snpfw.Proofs.Setup
 import Snpfw.Fwl.Start
 import Snpfw.Proofs.Start
 import Snpfw.Proofs.Gp32
+import Snpfw.Fwl.OneMem
 import Snpfw.Fwl.Whole
+import Snpfw.Proofs.OneMemory
 import Snpfw.Proofs.Whole
 import Snpfw.Fwl.RomFile
 import Snpfw.Proofs.RomFile

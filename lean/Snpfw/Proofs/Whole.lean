@@ -2,6 +2,7 @@ import Snpfw.Fwl.Whole
 import Snpfw.Proofs.Setup
 import Snpfw.Proofs.Gp32
 import Snpfw.Proofs.Events
+import Snpfw.Proofs.OneMemory
 
 /-!
 # From the reset vector to the kernel, whatever the host injects
@@ -20,7 +21,7 @@ get there is `reset_ok`, `setup_ok` and `rom_boot`, and that the rules which joi
 
 namespace Snpfw.Proofs.Whole
 open Snpfw Snpfw.Fwl Snpfw.Fwl.Whole Snpfw.Gen Snpfw.Proofs.PageTables Snpfw.Proofs.Reset32 Snpfw.Proofs.Start
-  Snpfw.Proofs.RomMachine Snpfw.Proofs.Events Snpfw.Proofs.Snp32
+  Snpfw.Proofs.RomMachine Snpfw.Proofs.Events Snpfw.Proofs.Snp32 Snpfw.Proofs.OneMemory
 
 set_option linter.deprecated false
 
@@ -28,9 +29,6 @@ set_option linter.deprecated false
 
 theorem entry_at : romBase + codeAt RomCode.romCode (Program.code Linked.rom).length = Asm.fwEntry.toNat := by decide +kernel
 theorem snp_entry_at : labelAt "fw_snp_entry" = some (Asm.codeBase + UInt64.ofNat Handlers.fw_snp_entry) := by decide +kernel
-theorem prog_fits : romBase + prog.length < 2 ^ 32 := by
-  have : prog.length = 23520 := by decide +kernel
-  rw [this]; decide
 
 /-! ## Memory as bytes and as cells -/
 
@@ -466,11 +464,11 @@ inductive High (E : Asm.Env) (mem0 : Nat → UInt8) (cr3 : UInt32) : Asm.A → P
 /-- The program's machine at `fw_entry`, with `mem0` the memory at reset: of the program's memory, only the 32-bit
 code's tables and the stack's pages, 0x1000-0x8fff and 0x70000-0x7ffff, may differ from it, so the page at 0x12000 with the
 kernel's hashes, for one, is as the launch measured it. -/
-structure Entry (mem0 : Nat → UInt8) (m : MX) : Prop where
-  rip : m.rip = Asm.fwEntry.toNat
-  shared : ∀ x, m.st.shared x = true → Boot.Region Rom.desc 4096 x ∨ Boot.Region Rom.bounce 0x10000 x ∨
+structure Entry (mem0 : Nat → UInt8) (c : RX) : Prop where
+  rip : c.rip = Asm.fwEntry.toNat
+  shared : ∀ x, c.st.shared x = true → Boot.Region Rom.desc 4096 x ∨ Boot.Region Rom.bounce 0x10000 x ∨
     Boot.Region Proofs.Rom.ghcb_page 4096 x
-  mem : ∀ x : UInt64, (0x9000 ≤ x.toNat ∧ x.toNat < 0x70000) ∨ (0x80000 ≤ x.toNat ∧ x.toNat < 2 ^ 32) → m.st.mem x = mem0 x.toNat
+  mem : ∀ x : UInt64, (0x9000 ≤ x.toNat ∧ x.toNat < 0x70000) ∨ (0x80000 ≤ x.toNat ∧ x.toNat < 2 ^ 32) → c.st.mem x = mem0 x.toNat
 
 theorem jumped_cbit {mem0 : Nat → UInt8} {cr3 : UInt32} {a : Asm.A} (h : Jumped mem0 cr3 a) :
     (a.cell 0x1000 >>> 32) &&& 0xFFFFF ≠ 0 := by
@@ -513,7 +511,7 @@ theorem on_code {E : Asm.Env} {a0 a : Asm.A} (hp : a0.rip = Asm.codeBase + UInt6
 memory is the launch's. -/
 theorem entry_of {E : Asm.Env} (ok : E.Ok) {mem0 : Nat → UInt8} {cr3 : UInt32} {cpos : Nat}
     (hc : ∀ M, snpMask mem0 = some M → M.toNat * 4294967296 = 2 ^ cpos) {a0 a : Asm.A} (j : Jumped mem0 cr3 a0)
-    (st : Asm.Steps E a0 a) (hr : a.rip = Asm.fwEntry) {m : MX} (en : Enter cpos cr3 a m) : Entry mem0 m := by
+    (st : Asm.Steps E a0 a) (hr : a.rip = Asm.fwEntry) {m : RX} (en : Enter cpos cr3 a m) : Entry mem0 m := by
   obtain ⟨a', st', hm, h⟩ := Asm.setup_ok (E := E) j.rip
   have snp : Asm.Snp E a0 := ⟨jumped_cbit j, ok.snp⟩
   -- the run's end is this state
@@ -603,37 +601,19 @@ theorem high_step {H : Hw} (ok : H.E.Ok) {mem0 : Nat → UInt8} (hc : ∀ M, snp
 
 /-! ## The program, and all of it -/
 
-theorem iruns_snoc {img : List Piece} {b : Nat} {m0 : MX} {t : IState} (r : IRuns img b m0 t) :
-    ∀ {m m'}, t = .run m → MStep img b m m' → IRuns img b m0 (.run m') := by
-  induction r with
-  | refl => intro m m' e h; cases e; exact .step h .refl
-  | stop => intro m m' e; cases e
-  | step h1 _ ih => intro m m' e h; exact .step h1 (ih e h)
-  | port hb hp hx _ ih => intro m m' e h; exact .port hb hp hx (ih e h)
-
-/-- The kernel's entry is in its buffer, not in the ROM. -/
-theorem entered_out {s : St} {p : MX} (h : Entered s p) : p.rip < romBase := by
-  obtain ⟨e, hr, ⟨ssz, ksz, _, _, pre, ht, hk, _⟩, _⟩ := h
-  have he : [Ev.handover e (p.reg 6)] = [Ev.handover (Rom.kbuf + (ssz + 0x200)) Rom.zp] :=
-    (List.append_inj' (s₁ := p.st.trace) (s₂ := pre) ht (by simp only [List.length_singleton])).2
-  simp only [List.cons.injEq, Ev.handover.injEq, and_true] at he
-  rw [hr, he.1]
-  simp only [Rom.kcap, UInt64.reduceToNat] at hk
-  simp only [Rom.kbuf, UInt64.toNat_add, UInt64.reduceToNat]
-  unfold romBase; omega
-
 /-- The CPU is in the ROM, or stopped, and has handed nothing over.  In the program, when it is at a call of a primitive of
-`rom/handlers.S`, RSP is in the stack with the room that `call_vmgexit` and `call_pvalidate` need. -/
+`rom/handlers.S`, RSP is in the stack with the room that `call_vmgexit` and `call_pvalidate` need; and the stack's words
+are private memory, so what a pop or a `ret` reads is what was pushed (`Priv`). -/
 def InRom (mem0 : Nat → UInt8) : W → Prop
   | .low s _ _ _ => romBase ≤ s.cs.base + s.eip ∧ s.cs.base + s.eip < 2 ^ 32
   | .high _ a => a.rip = Asm.fwEntry ∨ ∃ i k, Asm.fetch a.rip = some (i, k)
-  | .prog m => romBase ≤ m.rip ∧ m.rip < romBase + prog.length ∧
-      (∀ n len, decode m.rip (prog.drop (m.rip - romBase)) = some (.callSym n, len) → Room 1 (m.reg 4)) ∧
-      ∃ m0, Entry mem0 m0 ∧ Within m0.st m.st
+  | .prog c => romBase ≤ c.rip ∧ c.rip < romBase + prog.length ∧
+      (∀ n len, decode c.rip (prog.drop (c.rip - romBase)) = some (.callSym n, len) → Room 1 (c.reg 4)) ∧
+      (∀ a, InStk a → Priv c.st a) ∧ ∃ c0, Entry mem0 c0 ∧ Within c0.st c.st
   | .off => True
 
 /-- The CPU is at the first instruction of a kernel entered as `Entered` says. -/
-def InKernel (mem0 : Nat → UInt8) (w : W) : Prop := ∃ m0 p, w = .prog p ∧ Entry mem0 m0 ∧ Entered m0.st p
+def InKernel (mem0 : Nat → UInt8) (w : W) : Prop := ∃ c0 c, w = .prog c ∧ Entry mem0 c0 ∧ REntered c0.st c
 
 /-- **From the reset vector to the kernel.**  A CPU under SEV-SNP (SEV_STATUS[2:0] = 7) out of reset (`Reset`), with any
 registers and memory, the launch's CPUID page giving the C-bit's place (`hc`), the ROM holding Lean's bytes (`ok`): whatever the host
@@ -646,7 +626,7 @@ theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s :
   -- where the CPU can be
   have key : w = .off ∨ (∃ s' c3 c4 ef, w = .low s' c3 c4 ef ∧ Low H s cr3 cr4 efer s' c3 c4 ef) ∨
       (∃ c3 a, w = .high c3 a ∧ High H.E s.mem c3 a) ∨
-      ∃ m0 m, w = .prog m ∧ Entry s.mem m0 ∧ IRuns prog romBase m0 (.run m) := by
+      ∃ c0 c, w = .prog c ∧ Entry s.mem c0 ∧ RRuns c0 c := by
     induction r with
     | refl => exact .inr (.inl ⟨_, _, _, _, rfl, .start (k := 0) (by decide) rfl⟩)
     | step _ st ih =>
@@ -662,7 +642,7 @@ theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s :
         · exact .inr (.inr (.inr ⟨m, m, rfl, h, .refl⟩))
       · cases st with
         | off => exact .inl rfl
-        | prog e => exact .inr (.inr (.inr ⟨m0, _, rfl, h, iruns_snoc i rfl e⟩))
+        | prog e => exact .inr (.inr (.inr ⟨m0, _, rfl, h, .step i e⟩))
   rcases key with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, h, i⟩
   · exact .inr trivial
   · refine .inr ?_
@@ -692,17 +672,21 @@ theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s :
   · have hb : romBase + (image RomCode.romCode).length < 2 ^ 64 := by
       have := prog_fits
       unfold prog at this; omega
-    rcases rom_entry_events romBase hb m0 h.shared (h.rip.trans entry_at.symm) i with ⟨p, hp, -, i'⟩ | ⟨hw, hin⟩
+    have h0 : At m0.mx := ⟨h.rip.trans entry_at.symm, h.shared⟩
+    have hpriv := fun a ha => stack_private h0 i (a := a) ha
+    obtain ⟨p, ip, hsim⟩ := one_memory h0 i
+    rcases rom_entry_events romBase hb m0.mx h.shared (h.rip.trans entry_at.symm) ip with ⟨p', hp, -, i'⟩ | ⟨hw, hin⟩
     · -- from the kernel's entry there is no step in the ROM
-      refine .inl ⟨m0, m, rfl, h, ?_⟩
+      refine .inl ⟨m0, m, rfl, h, entered_sim hsim ?_⟩
       have hout := entered_out hp
       cases i' with
       | refl => exact hp
       | step h1 _ => exact absurd h1.inside.1 (Nat.not_le.mpr hout)
       | port hb' _ _ _ => exact absurd hb' (Nat.not_le.mpr hout)
-    · obtain ⟨⟨h1, h2⟩, h3⟩ := hin m rfl
-      have h2 : m.rip < romBase + prog.length := by unfold prog; exact h2
-      exact .inr (And.intro h1 (And.intro h2 (And.intro h3 ⟨m0, h, hw⟩)))
+    · obtain ⟨⟨h1, h2⟩, h3⟩ := hin p rfl
+      have h2 : p.rip < romBase + prog.length := by unfold prog; exact h2
+      obtain ⟨M, rfl, -⟩ := hsim
+      exact .inr (And.intro h1 (And.intro h2 (And.intro h3 (And.intro hpriv ⟨m0, h, hw⟩))))
 
 /-! ## The joins do happen -/
 
@@ -767,8 +751,8 @@ theorem far_fires {H : Hw} {s : Start.S} {cr3 cr4 : UInt32} {efer : UInt64} (sg 
 open Classical in
 /-- At `fw_entry` the program starts. -/
 theorem enter_fires {H : Hw} {cr3 : UInt32} {a : Asm.A} (h : a.rip = Asm.fwEntry) : ∃ m, Step H (.high cr3 a) (.prog m) := by
-  refine ⟨⟨a.rip.toNat, a.reg, a.zf, a.cf, a.cell, { host := fun _ => 0, nexit := 0, rmp := fun _ => false, trace := [], mem := byteOf a.cell, shared := fun x => decide (x.toNat < 2 ^ 32 ∧
+  refine ⟨⟨a.rip.toNat, a.reg, a.zf, a.cf, { host := fun _ => 0, nexit := 0, rmp := fun _ => false, trace := [], mem := byteOf a.cell, shared := fun x => decide (x.toNat < 2 ^ 32 ∧
     ∃ pa, walk H.cpos (fun k => (a.cell (UInt64.ofNat k)).toNat) cr3.toNat x.toNat = some (pa, false)) }⟩, .enter h
-    ⟨⟨(UInt64.ofNat_toNat).symm, fun _ _ => rfl, rfl, rfl, fun _ _ => rfl⟩, rfl, fun _ _ => rfl, fun x hx => of_decide_eq_true hx⟩⟩
+    ⟨fun _ _ => rfl, rfl, rfl, rfl, fun _ _ => rfl, fun x hx => of_decide_eq_true hx⟩⟩
 
 end Snpfw.Proofs.Whole

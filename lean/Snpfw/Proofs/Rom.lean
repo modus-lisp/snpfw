@@ -39,6 +39,9 @@ macro "apart" : tactic => `(tactic| (refine apart _ _ _ _ ?_ ?_ ?_ _ ‹_› <;>
 /-- The GHCB page, which `rom/handlers.S` uses under SEV-SNP: shared too, and no part of the program. -/
 def ghcb_page : UInt64 := 0x15000
 
+/-- The compiled code's stack, 0x70000-0x7ffff: its pages, which no load or store of the firmware touches. -/
+def stack_pages : UInt64 := 0x70000
+
 /-- Anything outside the three shared areas is private. -/
 theorem private_of {s : St} (hsh : ∀ x, s.shared x = true → Region desc 4096 x ∨ Region bounce 0x10000 x ∨ Region ghcb_page 4096 x)
     (x : UInt64) (h1 : ¬ Region desc 4096 x) (h2 : ¬ Region bounce 0x10000 x)

@@ -333,7 +333,8 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
   its linked code does what its `Gen` definition says.
 - **The compiler's x86 model** (`Fwl/X64.lean`; its assumptions are listed in
   `docs/compiler.md`): each instruction means what the AMD manual says, the stack is its own
-  memory, the primitives behave as `Machine.lean` says.
+  memory (for the ROM, proved to be what the CPU's one memory does: `Proofs/OneMemory.lean`), the
+  primitives behave as `Machine.lean` says.
 - **The bytes, a little**: Lean encodes every instruction (`Fwl/Encode.lean`) and decodes
   them again with a decoder written from the AMD manual's opcode tables (`Fwl/Decode.lean`, the
   specification; objdump agrees, `test/encoding.sh`).  `Fwl/Machine.lean` runs the decoded
@@ -408,8 +409,10 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
   Assumed: each machine, as listed here; those joins; that
   the CPUID page gives the C-bit's true place; that an event while long mode is on and the IDT still the 32-bit
   one is a shutdown.  And in the compiled program an event or a call of `vmgexit_msr` or `pvalidate` is
-  one step, as proved of the handlers' and primitives' bytes; and the stack (0x71000 to 0x7ffff) is a memory of its own,
-  which no other access of the program is to.
+  one step, as proved of the handlers' and primitives' bytes.  The program runs with one memory, the stack's words in it
+  (`Fwl/OneMem.lean`; after a port instruction the bytes the #VC handler writes, its stack and the GHCB page, may be
+  anything).  That this machine does what the two-memory one the program is proved on does is proved, not assumed
+  (`one_memory`, `Proofs/OneMemory.lean`), and so is that the stack's pages stay private (`stack_private`).
   It says what can happen, not that the kernel is reached: that is `reset_ok`, `setup_ok` and `rom_boot`, for a run left
   alone, with `code32_fires`, `far_fires` and `enter_fires` for the joins.
 - **The file.**  `rom` (`Fwl/RomFile.lean`) is a list of 65,536 bytes, and `rom/build.sh` has `fwlc --image` write it out: there is
@@ -467,7 +470,9 @@ of them is `TouchOK`:
 - every other byte is private and, if the launch validated the footer's pages (`Launched`), on a
   page already validated when it is touched, so no load or store of the firmware's faults;
 - none is in the secrets page.  The firmware never loads a guest secret, so it has none to write
-  to a shared page.
+  to a shared page;
+- none is in the stack's pages (0x70000-0x7ffff) or the GHCB page (0x15000), which is what joins the
+  compiled program's two memories into the CPU's one (`Proofs/OneMemory.lean`).
 
 `Acc m A P` (`Proofs/Touch.lean`) is "`m` touches only bytes in `A`", one lemma per construct and
 one per procedure; `Path` (`RomTouch.lean`) walks `rom-main`, where what may be touched grows as

@@ -1,5 +1,6 @@
 import Snpfw.Fwl.Start
 import Snpfw.Fwl.Inject
+import Snpfw.Fwl.OneMem
 import Snpfw.Fwl.AsmSetup
 import Snpfw.Proofs.EventStep
 import Snpfw.Proofs.RomCode
@@ -9,8 +10,8 @@ import Snpfw.Proofs.PageTables
 # The whole machine, from the reset vector on, under SEV-SNP
 
 The ROM's parts run on four machines: `Fwl/Start.lean` (16- and 32-bit mode, with `rom/start.S`'s bytes),
-`Fwl/M32.lean` (32-bit mode, `fw_reset32`), `Fwl/Asm.lean` (64-bit mode, `rom/handlers.S`) and `Fwl/Machine.lean` (64-bit mode, the
-compiled program).  Here they are one CPU (`W`), each instruction and each event one `Step`:
+`Fwl/M32.lean` (32-bit mode, `fw_reset32`), `Fwl/Asm.lean` (64-bit mode, `rom/handlers.S`) and `Fwl/OneMem.lean` (64-bit mode, the
+compiled program, with the stack in the memory).  Here they are one CPU (`W`), each instruction and each event one `Step`:
 
 * in 16- and 32-bit mode the state is `Start.lean`'s with CR3, CR4 and EFER; `fw_reset32`'s instructions are
   done as `M32.lean` says, on the same registers and memory; an event runs `rom/start.S`'s handler, by its bytes;
@@ -24,7 +25,7 @@ that cannot be delivered.
 
 ASSUMED, besides what each machine's file says: an event while long mode is on and the IDT is still the 32-bit one shuts the guest down (its entries
 are no 64-bit gates: `gates64`); and in the program, an event and a call of one of the two primitives
-in `rom/handlers.S` do what `Fwl/Inject.lean` and `Fwl/Machine.lean` say, which is proved of their bytes
+in `rom/handlers.S` do what `Fwl/Inject.lean` and `Fwl/OneMem.lean` say, which is proved of their bytes
 (`event_ok`, `call_vmgexit`, `call_pvalidate`) for a stack pointer with room below it, as it has at every call (`InRom`, `Proofs/Whole.lean`).
 
 That the parts are in the ROM where these machines run them, with each other's addresses, is proved of the file: `Proofs/RomFile.lean`.
@@ -56,7 +57,7 @@ inductive W where
   /-- 64-bit mode, in `rom/handlers.S` -/
   | high (cr3 : UInt32) (a : Asm.A)
   /-- 64-bit mode, in the compiled program, or in what it has jumped to -/
-  | prog (m : MX)
+  | prog (c : RX)
   | off
 
 /-- `s'` is `s` after an instruction of `fw_reset32` that leaves `m'` in `M32.lean`'s terms: the segments and
@@ -83,11 +84,13 @@ structure Far (n : String) (s : Start.S) (a : Asm.A) : Prop where
   log : a.log = []
 
 /-- The program's machine in the state the CPU has at `fw_entry`. -/
-structure Enter (cpos : Nat) (cr3 : UInt32) (a : Asm.A) (m : MX) : Prop where
-  sees : Asm.Sees m a
-  rip : m.rip = a.rip.toNat
-  mem : ∀ x : UInt64, x.toNat < 2 ^ 32 → m.st.mem x = byteOf a.cell x
-  shared : ∀ x : UInt64, m.st.shared x = true →
+structure Enter (cpos : Nat) (cr3 : UInt32) (a : Asm.A) (c : RX) : Prop where
+  reg : ∀ q, q < 16 → c.reg q = a.reg q
+  zf : c.zf = a.zf
+  cf : c.cf = a.cf
+  rip : c.rip = a.rip.toNat
+  mem : ∀ x : UInt64, x.toNat < 2 ^ 32 → c.st.mem x = byteOf a.cell x
+  shared : ∀ x : UInt64, c.st.shared x = true →
     x.toNat < 2 ^ 32 ∧ ∃ pa, walk cpos (fun k => (a.cell (UInt64.ofNat k)).toNat) cr3.toNat x.toNat = some (pa, false)
 
 inductive Step (H : Hw) : W → W → Prop where
@@ -111,9 +114,9 @@ inductive Step (H : Hw) : W → W → Prop where
   | event64 {cr3 a a'} (v : Nat) (err : Option UInt64) : v < 32 → a.log.any Asm.Ex.isLidt = true →
       a.rip ≠ Asm.fwEntry → Asm.deliver H.E a v err = some a' → Step H (.high cr3 a) (.high cr3 a')
   /-- `fw_entry` -/
-  | enter {cr3 a m} : a.rip = Asm.fwEntry → Enter H.cpos cr3 a m → Step H (.high cr3 a) (.prog m)
+  | enter {cr3 a c} : a.rip = Asm.fwEntry → Enter H.cpos cr3 a c → Step H (.high cr3 a) (.prog c)
   /-- the compiled program (under SEV-SNP its port instructions are a #VC, which the handler makes the same step) -/
-  | prog {m m'} : MStep prog romBase m m' → Step H (.prog m) (.prog m')
+  | prog {c c'} : RStep prog romBase c c' → Step H (.prog c) (.prog c')
   /-- the CPU stops for good -/
   | off {w} : Step H w .off
 

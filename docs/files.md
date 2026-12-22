@@ -34,6 +34,8 @@ lean/Snpfw/Fwl/Asm.lean  the 64-bit machine those bytes run on: decoder, instruc
 lean/Snpfw/Proofs/EventStep.lean  an event at any instruction: the port access, or the handlers for ever
 lean/Snpfw/Proofs/PrimCalls.lean  the two primitives' calls are the model's
 lean/Snpfw/Proofs/Setup.lean  fw_snp_entry does what it says, or the host refused and the guest ends
+lean/Snpfw/Fwl/OneMem.lean  the compiled program's machine with one memory, the stack in it (the CPU's)
+lean/Snpfw/Proofs/OneMemory.lean  it does what Fwl/Machine.lean's, with the stack apart, does (one_memory)
 lean/Snpfw/Fwl/Whole.lean  the whole CPU, from the reset vector on: the four machines as one, with events
 lean/Snpfw/Proofs/Whole.lean  whole: whatever the host injects, in the ROM or in a verified kernel
 test/handlers.sh         those bytes are what it assembles to, the ROM has them, objdump reads them as Lean does
@@ -49,7 +51,7 @@ lean/Snpfw/KernelDecide.lean  kernel_decide: decide under binders, checked by th
 fwl.lisp                 FWL -> Lean definitions (Gen/), and the same program as a Lean AST (Deep/)
 lean/Snpfw/Proofs/Once.lean  no page PVALIDATEd twice over the whole run (rom_main_once)
 lean/Snpfw/Proofs/Touch.lean  which bytes each procedure loads and stores (Acc)
-lean/Snpfw/Proofs/RomTouch.lean  all private and validated, but two shared buffers (rom_main_touches)
+lean/Snpfw/Proofs/RomTouch.lean  all private and validated, but two shared buffers; never the stack (rom_main_touches)
 lean/Snpfw/Proofs/ApPark.lean  the other CPUs, waiting for Linux, touch no memory (apPark_holds),
                          whatever events the host injects (apPark_events)
 lean/Snpfw/Fwl/Inject.lean  the machines with events the host injects (IRuns, IRuns32)

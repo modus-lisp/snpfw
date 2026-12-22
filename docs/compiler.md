@@ -40,10 +40,14 @@ printer from instructions to text and GNU as.  In the ROM the primitives, the st
 
 ## Assumptions of the x86 model
 
-* The stack is its own memory, disjoint from every address the program loads or stores.
+* The stack is its own memory here, of 8-byte words, and every access to it is to a word of the
+  ROM's stack pages, 0x71000-0x7ffff (`InStk`: the model has no step otherwise, and the compiler's
+  proof shows each access is one).  Not an assumption for the ROM: `Proofs/OneMemory.lean` proves
+  that the firmware's loads and stores never touch 0x70000-0x7ffff (`TouchOK`), so the CPU's one
+  memory, with the stack's words in it (`Fwl/OneMem.lean`), does what this one does; the whole-CPU
+  theorem runs the program on that machine.
 * The tables are read-only memory, disjoint from the stack and from the firmware's memory
   (`Snpfw/Bytes.lean` proves the image holds their words at their addresses).
-  (The ROM puts it at 0x70000-0x80000; discharging this from the layout is later work.)
 * A primitive call returns, preserves RBX, RBP, RSP, R12-R15 and the stack, may change any
   caller-saved register, and does to the firmware state exactly what `Prim.*` does.
   `fw_prim_fail` does not return.  `fw_prim_handover` returns in the model; the byte-level

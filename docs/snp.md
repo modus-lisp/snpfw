@@ -359,7 +359,9 @@ objcopy made before (`test/rom.sh`), so nothing the launch measures has changed.
 in the ROM or stopped, having handed nothing over, or at the first instruction of a verified kernel.  `Fwl/Whole.lean` is the
 machine: one CPU, whose steps are those of the four machines, and the joins between them.  The calls of the two primitives need RSP in the
 stack: the model's rule for such a call now asks it (`Room`), so the compiler's proof gives it at every call, from the 1424 bytes
-the program needs.  Still assumed there: that the program's data accesses are never to its stack's pages.
+the program needs.  And the program runs on one memory, as the CPU does (`Fwl/OneMem.lean`): that its data accesses are
+never to its stack's pages is proved (`TouchOK`), and with it that the machine the program is proved on, whose stack is a
+memory of its own, does what the one-memory machine does (`Proofs/OneMemory.lean`).
 
 **The owner's side, in our own code.**  `rom/verify.lisp` computes the measurement to expect and checks the report's signature with
 `cl-sev-snp` (pure Common Lisp).  `snp-launch-test.sh` runs it on a Modus binary that was itself built in an attested SEV-SNP guest and

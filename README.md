@@ -33,7 +33,8 @@ is proved in parts (`reset_ok`, `setup_ok`, `rom_boot`).
 - **The CPU**: that it behaves as the models here say. There are four, for 16/32-bit start-up, `fw_reset32`, the 64-bit handlers and
   the compiled program, and rules that join them. Each file lists its assumptions, and `docs/proofs.md` collects them.
 - **The statements**: what "match the hashes" and "a correct zero page" mean (`lean/Snpfw/Spec/`).
-- One assumption is about this code rather than the hardware: that the compiled program's data accesses never land in its own stack.
+- The compiled program runs on one memory, as the CPU does: that its data accesses never land in its own stack, which the
+  compiler's model keeps apart, is proved (`lean/Snpfw/Proofs/OneMemory.lean`).
 
 Not covered at all: side channels, the kernel after it starts, and denial of service.
 
