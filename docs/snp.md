@@ -363,7 +363,9 @@ the program needs.  And the program runs on one memory, as the CPU does (`Fwl/On
 never to its stack's pages is proved (`TouchOK`), and with it that the machine the program is proved on, whose stack is a
 memory of its own, does what the one-memory machine does (`Proofs/OneMemory.lean`).  Nor does any store, of any of the
 four parts or of an event's delivery, reach the ROM's pages, which under SEV-SNP are guest memory: `whole` also says that at
-every moment they hold what they held at reset, the bytes the launch measured (`Proofs/RomKept.lean`).
+every moment they hold what they held at reset, the bytes the launch measured (`Proofs/RomKept.lean`).  And the one-memory
+machine is not stuck where the other runs: it has a step wherever that one has, so every run of it from `fw_entry`
+enters the kernel or stops (`rom_entry_one`, `Proofs/OneReach.lean`).
 
 **The owner's side, in our own code.**  `rom/verify.lisp` computes the measurement to expect and checks the report's signature with
 `cl-sev-snp` (pure Common Lisp).  `snp-launch-test.sh` runs it on a Modus binary that was itself built in an attested SEV-SNP guest and

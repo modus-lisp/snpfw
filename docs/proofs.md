@@ -417,7 +417,9 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
   what they were at reset (`RomKept`, `Proofs/RomKept.lean`): no store of `rom/start.S`, `fw_reset32`, the handlers or the
   program, nor an event's frame, reaches them, so what each machine fetches from the ROM is what the launch measured.
   It says what can happen, not that the kernel is reached: that is `reset_ok`, `setup_ok` and `rom_boot`, for a run left
-  alone, with `code32_fires`, `far_fires` and `enter_fires` for the joins.
+  alone, with `code32_fires`, `far_fires` and `enter_fires` for the joins; and for the program on the one memory,
+  `rom_entry_one` (`Proofs/OneReach.lean`): that machine has a step wherever the two-memory one has (`rexec_of`), so every
+  run of it from `fw_entry` enters the kernel or stops, as `rom_entry_machine` says of the two-memory one.
 - **The file.**  `rom` (`Fwl/RomFile.lean`) is a list of 65,536 bytes, and `rom/build.sh` has `fwlc --image` write it out: there is
   no assembler, linker or object file.  Proved (`Proofs/RomFile.lean`): the bytes each machine above runs are in it at the
   addresses it runs them at (`start_in`, `reset32_in`, `handlers_in`, `prog_in`); a call of a primitive in the compiled program is,

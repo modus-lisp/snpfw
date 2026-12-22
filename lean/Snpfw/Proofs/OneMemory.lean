@@ -441,13 +441,13 @@ structure At (m0 : MX) : Prop where
 /-- **One step of the one-memory machine**, from a state that agrees with one the two-memory machine comes to from the
 program's entry, with events, comes to a state that agrees with one it comes to. -/
 theorem sim_step {m0 m : MX} (h0 : At m0) (i : IRuns prog romBase m0 (.run m)) {c c' : RX} (h : Sim c m)
-    (st : RStep prog romBase c c') : ∃ m', IRuns prog romBase m0 (.run m') ∧ Sim c' m' := by
+    (st : RStep prog romBase c c') : ∃ m', MStep prog romBase m m' ∧ IRuns prog romBase m0 (.run m') ∧ Sim c' m' := by
   obtain ⟨mi, len, hb', hd, hx⟩ := st
   have hrip : c.rip = m.rip := by obtain ⟨M, rfl, -⟩ := h; rfl
   obtain ⟨m', hmx, hsim⟩ := sim_exec h hx
   have hstep : MStep prog romBase m m' := ⟨mi, len, hrip ▸ hb', hrip ▸ hd, hrip ▸ hmx⟩
   have i' := iruns_snoc i rfl hstep
-  refine ⟨m', i', hsim ?_⟩
+  refine ⟨m', hstep, i', hsim ?_⟩
   obtain ⟨m1, r1, e1⟩ := i.runs
   have e : m1 = m := by
     rcases e1 with e | e <;> cases e
@@ -482,7 +482,8 @@ theorem one_memory {c0 c : RX} (h0 : At c0.mx) (r : RRuns c0 c) : ∃ m, IRuns p
   | refl => exact ⟨_, .refl, sim_mx _⟩
   | step _ st ih =>
     obtain ⟨m, i, h⟩ := ih
-    exact sim_step h0 i h st
+    obtain ⟨m', -, i', h'⟩ := sim_step h0 i h st
+    exact ⟨m', i', h'⟩
 
 /-- **The stack's pages stay private**, so a read of the stack (`Priv`) sees the memory. -/
 theorem stack_private {c0 c : RX} (h0 : At c0.mx) (r : RRuns c0 c) {a : UInt64} (ha : InStk a) : Priv c.st a := by

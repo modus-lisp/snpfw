@@ -16,8 +16,8 @@ event at any moment, is one of two:
 * it runs the ROM's own instructions, or has stopped, and nothing has been handed over.
 
 So the host's events can stop the boot, and can do nothing else.  It is a statement about every run; that a run left alone does
-get there is `reset_ok`, `setup_ok` and `rom_boot`, and that the rules which join the machines do fire,
-`code32_fires`, `far_fires` and `enter_fires`.
+get there is `reset_ok`, `setup_ok` and `rom_boot` (for the program on the one memory, `rom_entry_one` in
+`Proofs/OneReach.lean`), and that the rules which join the machines do fire, `code32_fires`, `far_fires` and `enter_fires`.
 -/
 
 namespace Snpfw.Proofs.Whole
