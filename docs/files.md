@@ -41,7 +41,7 @@ lean/Snpfw/Proofs/OneMemory.lean  it does what Fwl/Machine.lean's, with the stac
 lean/Snpfw/Proofs/OneReach.lean  and gets where it does: every run from fw_entry enters the kernel or stops (rom_entry_one)
 lean/Snpfw/Proofs/RomKept.lean  no store of any of the four machines reaches the ROM's pages (RomKept)
 lean/Snpfw/Fwl/Whole.lean  the whole CPU, from the reset vector on: the four machines as one, with events
-lean/Snpfw/Proofs/Whole.lean  whole: whatever the host injects, in the ROM or in a verified kernel
+lean/Snpfw/Proofs/Whole.lean  whole: whatever the host injects, in the ROM or in a verified kernel; kernel_valid: all its RAM validated
 lean/Snpfw/Proofs/Boots.lean  boots: left alone, every run reaches a verified kernel or one of four refusals
 test/handlers.sh         those bytes are what it assembles to, the ROM has them, objdump reads them as Lean does
 rom/snp-entry-test.sh    KVM: the exception handlers; fw_reset32's SNP path on CPUID pages (tables, or hlt)

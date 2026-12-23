@@ -40,7 +40,7 @@ inductive Calm (H : Hw) : W → W → Prop where
       s.cr0 &&& 0x80000000 ≠ 0 → cr4 &&& 0x20 ≠ 0 → efer &&& 0x100 ≠ 0 →
       Start.desc s.gdtr sel = some (d, true) → Far n s a → Calm H (.low s cr3 cr4 efer) (.high cr3 a)
   | asm {cr3 a a'} : Asm.stepA H.E a = some a' → Calm H (.high cr3 a) (.high cr3 a')
-  | enter {cr3 a c} : a.rip = Asm.fwEntry → Enter H.cpos cr3 a c → Calm H (.high cr3 a) (.prog c)
+  | enter {cr3 a c} : a.rip = Asm.fwEntry → Enter H.cpos H.rmp cr3 a c → Calm H (.high cr3 a) (.prog c)
   | prog {c c'} : Own c → RStep prog romBase c c' → Calm H (.prog c) (.prog c')
   /-- a port instruction: the CPU's own #VC, for port I/O, and the handlers' run, back to the program -/
   | port {c a0 a1 p} : portAt (prog.drop (c.rip - romBase)) = some p → romBase ≤ c.rip → c.rip < romBase + prog.length → View c a0 →
@@ -188,7 +188,7 @@ theorem prog_reaches {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) 
 /-! ## 64-bit mode: the set-up, then `fw_entry` -/
 
 theorem high_reaches {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) {w0 : W} {mem0 : Nat → UInt8}
-    (hc : ∀ M, snpMask mem0 = some M → M.toNat * 4294967296 = 2 ^ H.cpos) {cr3 : UInt32} {a0 : Asm.A}
+    (hc : ∀ M, snpMask mem0 = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (hl : Rom.AllValid H.rmp snpPages) {cr3 : UInt32} {a0 : Asm.A}
     (j : Jumped mem0 cr3 a0) (run : Run H w0 (.high cr3 a0)) :
     WReaches H (fun w => InKernel H w0 mem0 w ∨ Halted H w0 mem0 w) (.high cr3 a0) := by
   obtain ⟨a', st', -, h⟩ := Asm.setup_ok (E := H.E) j.rip
@@ -209,7 +209,7 @@ theorem high_reaches {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) 
           cases st with
           | asm e => simp only [Asm.stepA, hr, no_fetch] at e; cases e
           | enter hr2 en2 =>
-            have hE := entry_of ok hc j r0 hr2 en2
+            have hE := entry_of ok hc hl j r0 hr2 en2
             have ea : EnteredAt H w0 _ := ⟨_, _, run, hr2, en2⟩
             exact prog_reaches ok hrom ea hE (fun c ⟨rr, hq⟩ => hq.elim (fun he => .inl ⟨_, c, rfl, ea, rr, hE, he⟩)
               (fun hs => .inr ⟨_, ea, rr, hE, hs⟩)) (fun _ h => .inr h)
@@ -278,7 +278,7 @@ theorem code_reach {H : Hw} {w0 : W} (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {P32
 
 /-- From `fw_reset32`'s first instruction, with the state `rom/start.S` leaves. -/
 theorem low_reaches {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s0 : Start.S} (h0 : Start.Reset s0)
-    (hc : ∀ M, snpMask s0.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) {c3 c4 : UInt32} {ef : UInt64}
+    (hc : ∀ M, snpMask s0.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (hl : Rom.AllValid H.rmp snpPages) {c3 c4 : UInt32} {ef : UInt64}
     {s1 : Start.S} (r : Start.run H.o 17 s0 = some s1) {w0 : W} (run : Run H w0 (.low s1 c3 c4 ef)) :
     WReaches H (fun w => InKernel H w0 s0.mem w ∨ Halted H w0 s0.mem w) (.low s1 c3 c4 ef) := by
   obtain ⟨p1, -, reach⟩ := code_reaches (H := H) (c3 := c3) (c4 := c4) (ef := ef) h0 r
@@ -303,7 +303,7 @@ theorem low_reaches {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (
         have hdec : decode32 s.eip (reset32.drop (s.eip - reset32At)) = some (.ljmp 0x10 "fw_snp_entry", 7) := hdec
         rw [hd] at hdec; cases hdec
         rw [entryMask_snp _ _ h7] at hE
-        refine high_reaches ok hrom hc ⟨?_, hf.log, hc3, ⟨E, hE, fun k h1 h2 h3 => ?_⟩, fun x hx h' => ?_⟩ run'
+        refine high_reaches ok hrom hc hl ⟨?_, hf.log, hc3, ⟨E, hE, fun k h1 h2 h3 => ?_⟩, fun x hx h' => ?_⟩ run'
         · have := hf.rip; rw [snp_entry_at] at this; exact (Option.some.inj this).symm
         · rw [cell_word hf.mem h3 (by omega)]; exact hw k h1 h2 h3
         · rw [hf.mem x hx]; exact hm _ h'
@@ -347,23 +347,25 @@ theorem start_reach {H : Hw} {s0 : Start.S} (h0 : Start.Reset s0) {c3 c4 : UInt3
     | far hb => omega
 
 /-- **A CPU left alone boots.**  A CPU under SEV-SNP (SEV_STATUS[2:0] = 7) out of reset, with any registers and memory,
-the launch's CPUID page giving the C-bit's place (`hc`), the ROM holding Lean's bytes (`ok`): every run in which the host
+the launch's CPUID page giving the C-bit's place (`hc`) and the launch having validated the pages the footer lists (`hl`), the ROM
+holding Lean's bytes (`ok`, `hrom`): every run in which the host
 injects no event and does not stop the CPU, whatever else it answers, reaches the first instruction of a kernel entered
 as `Entered` says (verified kernel, initrd and command line, a correct zero page), or stops for good in one of the
 firmware's four refusals, having handed nothing over. -/
 theorem boots {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
-    (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (cr3 cr4 : UInt32) (efer : UInt64) :
+    (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (hl : Rom.AllValid H.rmp snpPages) (cr3 cr4 : UInt32) (efer : UInt64) :
     WReaches H (fun w => InKernel H (.low s cr3 cr4 efer) s.mem w ∨ Halted H (.low s cr3 cr4 efer) s.mem w)
       (.low s cr3 cr4 efer) := by
   obtain ⟨s1, r, -⟩ := start_ok H.o h0
-  exact start_reach h0 r (low_reaches ok hrom h7 h0 hc r) 17 0 rfl s rfl .refl
+  exact start_reach h0 r (low_reaches ok hrom h7 h0 hc hl r) 17 0 rfl s rfl .refl
 
 /-- **A CPU that reads this file, left alone, boots** (`boots`, with `Proofs/RomFile.lean`'s file). -/
 theorem boots_rom {H : Hw} (hr : RomFile.Reads H.E) (hs : H.E.status = H.cpu.status) (h7 : H.cpu.status.toUInt32 &&& 7 = 7)
-    {s : Start.S} (h0 : Start.Reset s) (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos)
+    {s : Start.S} (h0 : Start.Reset s) (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) 
+    (hl : ∀ pages, Spec.OvmfTable.sevMeta (RomFile.rom.getD · 0) 0x10000 = some pages → Rom.AllValid H.rmp pages)
     (cr3 cr4 : UInt32) (efer : UInt64) :
     WReaches H (fun w => InKernel H (.low s cr3 cr4 efer) s.mem w ∨ Halted H (.low s cr3 cr4 efer) s.mem w)
       (.low s cr3 cr4 efer) :=
-  boots (RomFile.env_snp hr hs h7) (RomFile.rom_is hr) h7 h0 hc cr3 cr4 efer
+  boots (RomFile.env_snp hr hs h7) (RomFile.rom_is hr) h7 h0 hc (hl _ RomFile.rom_qemu.2.1) cr3 cr4 efer
 
 end Snpfw.Proofs.Boots

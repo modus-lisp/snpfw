@@ -18,7 +18,7 @@ compiled program, with the stack in the memory).  Here they are one CPU (`W`), e
 * the far jump to a 64-bit code segment, paging and long mode on (`Far`): the same memory, the low halves of the same registers;
 * in `rom/handlers.S`, an event, once the 64-bit IDT is loaded, runs its handlers, by their bytes;
 * at `fw_entry` (`Enter`) the program's machine starts: the same registers, flags and memory; and what it calls
-  shared is what the CPU's page walk, over the tables there are, finds no C-bit on;
+  shared is what the CPU's page walk, over the tables there are, finds no C-bit on; the pages validated are the launch's (`Hw.rmp`);
 * an event in the program, the #VC of each of its port instructions (`pevent`), and its calls of the two primitives (`pcall`)
   run the bytes of `rom/handlers.S`, on the program's registers, flags and memory (`View`), with any further events, until the
   CPU is out of them; then the program goes on from what they left (`back`, `callBack`).
@@ -46,6 +46,8 @@ structure Hw where
   E : Asm.Env
   /-- the bit of a page table entry that is the C-bit -/
   cpos : Nat
+  /-- which pages are validated at reset: the RMP the launch leaves -/
+  rmp : UInt64 → Bool
 
 /-- The ROM is mapped at 4 GB - 64 KB. -/
 def romBase : Nat := 0xFFFF0000
@@ -90,7 +92,7 @@ structure Far (n : String) (s : Start.S) (a : Asm.A) : Prop where
   log : a.log = []
 
 /-- The program's machine in the state the CPU has at `fw_entry`. -/
-structure Enter (cpos : Nat) (cr3 : UInt32) (a : Asm.A) (c : RX) : Prop where
+structure Enter (cpos : Nat) (rmp : UInt64 → Bool) (cr3 : UInt32) (a : Asm.A) (c : RX) : Prop where
   reg : ∀ q, q < 16 → c.reg q = a.reg q
   zf : c.zf = a.zf
   cf : c.cf = a.cf
@@ -98,6 +100,8 @@ structure Enter (cpos : Nat) (cr3 : UInt32) (a : Asm.A) (c : RX) : Prop where
   mem : ∀ x : UInt64, x.toNat < 2 ^ 32 → c.st.mem x = byteOf a.cell x
   shared : ∀ x : UInt64, c.st.shared x = true →
     x.toNat < 2 ^ 32 ∧ ∃ pa, walk cpos (fun k => (a.cell (UInt64.ofNat k)).toNat) cr3.toNat x.toNat = some (pa, false)
+  -- the pages validated are the launch's, if no PVALIDATE has been done (none is: `Entry.launched`, `Proofs/Whole.lean`)
+  rmp : a.log.any Asm.Ex.isPval = false → c.st.rmp = rmp
 
 /-- The CPU in the program's state `c`, in the handlers' machine's terms: the same RIP, registers, flags and memory below
 4 GB (`n` and `log`, the handlers' machine's bookkeeping, anything). -/
@@ -179,7 +183,7 @@ inductive Step (H : Hw) : W → W → Prop where
   | event64 {cr3 a a'} (v : Nat) (err : Option UInt64) : v < 32 → a.log.any Asm.Ex.isLidt = true →
       a.rip ≠ Asm.fwEntry → Asm.deliver H.E a v err = some a' → Step H (.high cr3 a) (.high cr3 a')
   /-- `fw_entry` -/
-  | enter {cr3 a c} : a.rip = Asm.fwEntry → Enter H.cpos cr3 a c → Step H (.high cr3 a) (.prog c)
+  | enter {cr3 a c} : a.rip = Asm.fwEntry → Enter H.cpos H.rmp cr3 a c → Step H (.high cr3 a) (.prog c)
   /-- the compiled program, but for its port instructions and its calls of the two primitives -/
   | prog {c c'} : Own c → RStep prog romBase c c' → Step H (.prog c) (.prog c')
   /-- an event in the program, the CPU's own #VC at a port instruction too: the handlers' machine takes it.  (In what the

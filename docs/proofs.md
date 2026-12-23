@@ -271,7 +271,8 @@ has its RMP Validated bit set at hand-over, for the `ram` the zero page's entrie
 procedure on the boot path clears a Validated bit, PVALIDATE being only ever asked to validate.
 The stack's pages, 0x70000-0x7ffff, are the launch's: the premise is `Launched`, that the launch
 validated every page the footer's metadata lists (`snpPages`, which `footer_qemu` proves QEMU
-reads from the ROM), since the model starts from an arbitrary RMP.  Linux takes every e820 RAM page as validated (no
+reads from the ROM), since that model starts from an arbitrary RMP.  In `whole` the RMP is the launch's (`Hw.rmp`), nothing before the
+program does a PVALIDATE, and so the premise holds at `fw_entry` (`Entry.launched`): `kernel_valid` states the result without it.  Linux takes every e820 RAM page as validated (no
 unaccepted-memory table without EFI), so this is what keeps it from touching an unvalidated page.
 
 ## Hand over or halt (statement 5)
@@ -417,7 +418,8 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
 
   Assumed: each machine, as listed here; those joins; that
   the CPUID page gives the C-bit's true place; that an event while long mode is on and the IDT still the 32-bit
-  one is a shutdown; and PVALIDATE's answer.  The RMP changes only by the
+  one is a shutdown; and PVALIDATE's answer.  The launch validated the pages QEMU's parser finds in the
+  file (`hl`; the measurement in the report covers which they were), and the RMP changes after that only by the
   guest's PVALIDATE: the host taking a page back is not modelled (the guest then faults on it, a stop).  The program runs with one memory, the stack's words in it
   (`Fwl/OneMem.lean`; after a port instruction the bytes the #VC handler writes, its stack and the GHCB page, may be
   anything).  That this machine does what the two-memory one the program is proved on does is proved, not assumed

@@ -487,6 +487,8 @@ structure Entry (mem0 : Nat → UInt8) (c : RX) : Prop where
   mem : ∀ x : UInt64, (0x9000 ≤ x.toNat ∧ x.toNat < 0x70000) ∨ (0x80000 ≤ x.toNat ∧ x.toNat < 2 ^ 32) → c.st.mem x = mem0 x.toNat
   -- the page tables' first entry has a C-bit, which is what the handlers look at
   cbit : (rdW c.st.mem 0x1000 >>> 32) &&& 0xFFFFF ≠ 0
+  -- the pages the footer lists are validated: the launch's, and nothing before the program does a PVALIDATE
+  launched : Rom.Launched c.st
 
 theorem jumped_cbit {mem0 : Nat → UInt8} {cr3 : UInt32} {a : Asm.A} (h : Jumped mem0 cr3 a) :
     (a.cell 0x1000 >>> 32) &&& 0xFFFFF ≠ 0 := by
@@ -528,8 +530,8 @@ theorem on_code {E : Asm.Env} {a0 a : Asm.A} (hp : a0.rip = Asm.codeBase + UInt6
 /-- What the program starts with: the pages the tables leave without the C-bit are the three it knows are shared, and its
 memory is the launch's. -/
 theorem entry_of {E : Asm.Env} (ok : E.Ok) {mem0 : Nat → UInt8} {cr3 : UInt32} {cpos : Nat}
-    (hc : ∀ M, snpMask mem0 = some M → M.toNat * 4294967296 = 2 ^ cpos) {a0 a : Asm.A} (j : Jumped mem0 cr3 a0)
-    (st : Asm.Steps E a0 a) (hr : a.rip = Asm.fwEntry) {m : RX} (en : Enter cpos cr3 a m) : Entry mem0 m := by
+    (hc : ∀ M, snpMask mem0 = some M → M.toNat * 4294967296 = 2 ^ cpos) {rmp : UInt64 → Bool} (hl : Rom.AllValid rmp snpPages) {a0 a : Asm.A} (j : Jumped mem0 cr3 a0)
+    (st : Asm.Steps E a0 a) (hr : a.rip = Asm.fwEntry) {m : RX} (en : Enter cpos rmp cr3 a m) : Entry mem0 m := by
   obtain ⟨a', st', hm, h⟩ := Asm.setup_ok (E := E) j.rip
   have snp : Asm.Snp E a0 := ⟨jumped_cbit j, ok.snp⟩
   -- the run's end is this state
@@ -548,6 +550,14 @@ theorem entry_of {E : Asm.Env} (ok : E.Ok) {mem0 : Nat → UInt8} {cr3 : UInt32}
       · exact h
       · exact absurd snp h
     · rw [hr] at h; exact absurd h (by decide +kernel)
+  have rmpE : m.st.rmp = rmp := en.rmp (by
+    have l : a'.log = a0.log ++ Asm.snpLog := by
+      rcases h with ⟨-, h⟩ | ⟨-, h, -⟩
+      · rcases h with ⟨-, h, -⟩ | ⟨h, -⟩
+        · exact h
+        · exact absurd snp h
+      · rw [hr] at h; exact absurd h (by decide +kernel)
+    rw [l, j.log]; decide +kernel)
   obtain ⟨M, hM, ht⟩ := j.tables
   have hE := hc M hM
   have h32 : 32 ≤ cpos := by
@@ -555,7 +565,7 @@ theorem entry_of {E : Asm.Env} (ok : E.Ok) {mem0 : Nat → UInt8} {cr3 : UInt32}
     rw [hE] at h3
     rw [(Nat.pow_right_inj (by decide : 1 < 2)).mp h3]; exact h1
   rw [hE] at ht
-  refine ⟨by rw [en.rip, hr], ?_, fun x hx => ?_, ?_⟩
+  refine ⟨by rw [en.rip, hr], ?_, fun x hx => ?_, ?_, by unfold Rom.Launched; rw [rmpE]; exact hl⟩
   · let T : Nat → Nat := fun k => if k = 0x80A8 then entry (2 ^ cpos) k else (a'.cell (UInt64.ofNat k)).toNat
     have hT : (fun k => (a'.cell (UInt64.ofNat k)).toNat) = ghcbOpen T := by
       funext k
@@ -597,21 +607,21 @@ theorem entry_of {E : Asm.Env} (ok : E.Ok) {mem0 : Nat → UInt8} {cr3 : UInt32}
 
 /-- **One step in 64-bit mode before the program.** -/
 theorem high_step {H : Hw} (ok : H.E.Ok) {mem0 : Nat → UInt8} (hc : ∀ M, snpMask mem0 = some M → M.toNat * 4294967296 = 2 ^ H.cpos)
-    {cr3 : UInt32} {a : Asm.A} (h : High H.E mem0 cr3 a) {w : W} (st : Step H (.high cr3 a) w) :
+    (hv : Rom.AllValid H.rmp snpPages) {cr3 : UInt32} {a : Asm.A} (h : High H.E mem0 cr3 a) {w : W} (st : Step H (.high cr3 a) w) :
     w = .off ∨ (∃ a', w = .high cr3 a' ∧ High H.E mem0 cr3 a') ∨ ∃ m, w = .prog m ∧ Entry mem0 m := by
   cases h with
   | @on a0 _ j r =>
     cases st with
     | off => exact .inl rfl
     | asm e => exact .inr (.inl ⟨_, rfl, .on j (r.trans (.step e (.refl _)))⟩)
-    | event64 v err hv hl hne hd =>
+    | event64 v err hv' hl hne hd =>
       rcases Asm.setup_mid j.rip j.log r with ⟨h1, h2⟩ | ⟨a1, h1, r1⟩
       · obtain ⟨o, ho, hr⟩ := h2 hl
-        obtain ⟨a1, e, -, g⟩ := Asm.setup_event ok (by rw [h1]; exact jumped_cbit j) ho hr hv err
+        obtain ⟨a1, e, -, g⟩ := Asm.setup_event ok (by rw [h1]; exact jumped_cbit j) ho hr hv' err
         rw [hd] at e; cases e
         exact .inr (.inl ⟨_, rfl, .gone g⟩)
       · rw [stuck h1 r1] at hne; exact absurd h1 hne
-    | enter hr en => exact .inr (.inr ⟨_, rfl, entry_of ok hc j r hr en⟩)
+    | enter hr en => exact .inr (.inr ⟨_, rfl, entry_of ok hc hv j r hr en⟩)
   | gone g =>
     cases st with
     | off => exact .inl rfl
@@ -626,7 +636,7 @@ theorem high_step {H : Hw} (ok : H.E.Ok) {mem0 : Nat → UInt8} (hc : ∀ M, snp
 /-- On a run from `w0`, the CPU entered the program at `c0`: the join at `fw_entry`.  So what `InRom` and `InKernel` say
 of the run since `c0` is of this run's own entry, not of some state chosen to suit. -/
 def EnteredAt (H : Hw) (w0 : W) (c0 : RX) : Prop :=
-  ∃ cr3 a, Run H w0 (.high cr3 a) ∧ a.rip = Asm.fwEntry ∧ Enter H.cpos cr3 a c0
+  ∃ cr3 a, Run H w0 (.high cr3 a) ∧ a.rip = Asm.fwEntry ∧ Enter H.cpos H.rmp cr3 a c0
 
 /-- The program is at `c`, in the ROM, on a run from its entry that has handed nothing over; and the stack's words are
 private memory, so what a pop or a `ret` reads is what was pushed (`Priv`). -/
@@ -694,12 +704,13 @@ theorem view_cbit {mem0 : Nat → UInt8} {c0 c : RX} (h : Entry mem0 c0) (i : RR
   exact this
 
 /-- **From the reset vector to the kernel.**  A CPU under SEV-SNP (SEV_STATUS[2:0] = 7) out of reset (`Reset`), with any
-registers and memory, the launch's CPUID page giving the C-bit's place (`hc`), the ROM holding Lean's bytes (`ok`, `hrom`): whatever the host
+registers and memory, the launch's CPUID page giving the C-bit's place (`hc`) and the launch having
+validated the pages the footer lists (`hl`), the ROM holding Lean's bytes (`ok`, `hrom`): whatever the host
 answers, and whatever events it injects at whatever moments, at every moment after the CPU is at the first instruction of a
 kernel that the launch's hashes verify, with everything `Entered` says; or it is in the ROM, or stopped,
 and has handed nothing over.  And the ROM's pages in memory are as they were at reset (`RomKept`): nothing has written them. -/
 theorem whole {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
-    (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (cr3 cr4 : UInt32) (efer : UInt64) {w : W}
+    (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (hl : Rom.AllValid H.rmp snpPages) (cr3 cr4 : UInt32) (efer : UInt64) {w : W}
     (r : Run H (.low s cr3 cr4 efer) w) :
     (InKernel H (.low s cr3 cr4 efer) s.mem w ∨ InRom H (.low s cr3 cr4 efer) s.mem w) ∧ RomKept.RomKept s.mem w := by
   -- where the CPU can be
@@ -720,7 +731,7 @@ theorem whole {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H
         · exact .inl rfl
         · exact .inr (.inl ⟨_, _, _, _, rfl, h⟩)
         · exact .inr (.inr (.inl ⟨_, _, rfl, .on h (.refl _)⟩))
-      · rcases high_step ok hc h st with rfl | ⟨_, rfl, h⟩ | ⟨m, rfl, h⟩
+      · rcases high_step ok hc hl h st with rfl | ⟨_, rfl, h⟩ | ⟨m, rfl, h⟩
         · exact .inl rfl
         · exact .inr (.inr (.inl ⟨_, _, rfl, h⟩))
         · cases st with
@@ -804,6 +815,22 @@ theorem whole {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H
   · exact .inr ⟨hin, V, I.kept, I.code⟩
   · exact .inr ⟨hin, V, I.kept, I.code⟩
 
+/-- **In the kernel, every page it may take as validated is.**  The RAM its zero page lists is validated, all of it; and
+every byte the firmware loaded or stored was private and validated when it did, but for the DMA descriptor and the bounce
+buffer. (`REntered` says it if the launch validated the footer's pages; `Entry.launched` is that it did.) -/
+theorem kernel_valid {H : Hw} {w0 w : W} {mem0 : Nat → UInt8} (h : InKernel H w0 mem0 w) :
+    ∃ c0 c, w = .prog c ∧ RRuns c0 c ∧
+      (∃ ibuf isz cbuf ram sd, ZeroPage.ZeroPageOK (ZeroPage.pg c.st Gen.Rom.zp) (fun j => c.st.mem (Gen.Rom.kbuf + UInt64.ofNat j)) ibuf isz cbuf ram sd ∧
+        Rom.RamValidated c.st ram) ∧
+      ∃ l, c.st.seen = c0.st.seen ++ l ∧ ∀ a ∈ l, Boot.Region Rom.bounce 0x10000 a.addr ∨ Boot.Region Rom.desc 16 a.addr ∨
+        (c0.st.shared a.addr = false ∧ a.valid = true) := by
+  obtain ⟨c0, c, hw, -, i, hE, _, -, ⟨_, _, _, _, _, -, -, -, -, -, -, -, -, sd, -, ram, hz, hv⟩, -, l, hl, ha⟩ := h
+  refine ⟨c0, c, hw, i, ⟨_, _, _, ram, sd, hz, hv hE.launched⟩, l, hl, fun a h => ?_⟩
+  rcases (ha a h).2.2.2.2.2.2 with ⟨-, h⟩ | ⟨-, h⟩ | ⟨h1, h2⟩
+  · exact .inl h
+  · exact .inr (.inl h)
+  · exact .inr (.inr ⟨h1, h2 hE.launched⟩)
+
 /-! ## The joins do happen -/
 
 /-- Flags with ZF and CF as they are to be. -/
@@ -867,8 +894,8 @@ theorem far_fires {H : Hw} {s : Start.S} {cr3 cr4 : UInt32} {efer : UInt64} (sg 
 open Classical in
 /-- At `fw_entry` the program starts. -/
 theorem enter_fires {H : Hw} {cr3 : UInt32} {a : Asm.A} (h : a.rip = Asm.fwEntry) : ∃ m, Step H (.high cr3 a) (.prog m) := by
-  refine ⟨⟨a.rip.toNat, a.reg, a.zf, a.cf, { host := fun _ => 0, nexit := 0, rmp := fun _ => false, trace := [], mem := byteOf a.cell, shared := fun x => decide (x.toNat < 2 ^ 32 ∧
+  refine ⟨⟨a.rip.toNat, a.reg, a.zf, a.cf, { host := fun _ => 0, nexit := 0, rmp := H.rmp, trace := [], mem := byteOf a.cell, shared := fun x => decide (x.toNat < 2 ^ 32 ∧
     ∃ pa, walk H.cpos (fun k => (a.cell (UInt64.ofNat k)).toNat) cr3.toNat x.toNat = some (pa, false)) }⟩, .enter h
-    ⟨fun _ _ => rfl, rfl, rfl, rfl, fun _ _ => rfl, fun x hx => of_decide_eq_true hx⟩⟩
+    ⟨fun _ _ => rfl, rfl, rfl, rfl, fun _ _ => rfl, fun x hx => of_decide_eq_true hx, fun _ => rfl⟩⟩
 
 end Snpfw.Proofs.Whole

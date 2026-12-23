@@ -43,7 +43,7 @@ honest host's answers lead to the kernel rather than a refusal: that is tested, 
   them in particular:
   - The CPUID page, which the host fills and the launch does not measure, gives the C-bit's place truthfully: the PSP checks
     that leaf. A wrong one should only make the guest fault.
-  - Pages become validated only by the guest's PVALIDATE. The host can take a page back at any time; the guest then faults
+  - The launch validates the pages the ROM's footer lists, and after it pages become validated only by the guest's PVALIDATE. The host can take a page back at any time; the guest then faults
     on it, which is a stop, not a leak.
   From reset to the kernel, exceptions run the handlers' own bytes in the proof, and so do the program's port I/O and its calls
   of the two hand-written primitives (PVALIDATE, VMGEXIT).

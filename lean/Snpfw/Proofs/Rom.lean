@@ -68,13 +68,15 @@ def RamValidated (s : St) (ram : UInt64) : Prop :=
   ∀ p : Nat, (0x40 ≤ p ∧ p < 0xA0 ∨ 0x100 ≤ p ∧ p * 4096 < ram.toNat) →
     s.rmp (UInt64.ofNat (p * 4096)) = true
 
+/-- Every page of `pages` (base, length, type) is validated. -/
+def AllValid (rmp : UInt64 → Bool) (pages : List (Nat × Nat × Nat)) : Prop :=
+  ∀ d ∈ pages, ∀ p : Nat, d.1 ≤ p * 4096 → p * 4096 < d.1 + d.2.1 → rmp (UInt64.ofNat (p * 4096)) = true
+
 /-- What an SNP launch leaves in the RMP: every page the footer's metadata lists
 (`Fwl/Footer.lean`'s `snpPages`, which `footer_qemu` proves QEMU reads from the ROM) is validated.
 (ASSUMPTION, AMD SNP firmware ABI, SNP_LAUNCH_UPDATE: the PSP validates the pages it adds.  The
 attestation report's measurement says which pages those were.) -/
-def Launched (s : St) : Prop :=
-  ∀ d ∈ Snpfw.Fwl.snpPages, ∀ p : Nat, d.1 ≤ p * 4096 → p * 4096 < d.1 + d.2.1 →
-    s.rmp (UInt64.ofNat (p * 4096)) = true
+def Launched (s : St) : Prop := AllValid s.rmp Snpfw.Fwl.snpPages
 
 /-- The stack's pages, 0x70000-0x7ffff, are the launch's; the ROM, which runs on them, does not
 validate them again. -/

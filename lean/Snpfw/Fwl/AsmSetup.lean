@@ -116,6 +116,11 @@ def setupAt : List Nat := (Handlers.fw_snp_entry + 10) :: starts 200 Handlers.se
 def Ex.isLidt : Ex → Bool
   | .lidt _ => true
   | _ => false
+/-- A PVALIDATE: the only thing the guest does that changes which pages are validated. -/
+def Ex.isPval : Ex → Bool
+  | .pvalidate .. => true
+  | _ => false
+
 def TEx.isLidt : TEx → Bool
   | .lidt _ => true
   | _ => false
