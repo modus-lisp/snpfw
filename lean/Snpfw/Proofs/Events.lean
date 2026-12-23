@@ -107,6 +107,7 @@ theorem rom_entry_events (b : Nat) (hb : b + (image RomCode.romCode).length < 2 
     (∃ p, Entered m.st p ∧ Runs (image RomCode.romCode) b m p ∧ IRuns (image RomCode.romCode) b p s) ∨
     (Within m.st s.st ∧ ∀ m', s = .run m' →
       (b ≤ m'.rip ∧ m'.rip < b + (image RomCode.romCode).length) ∧
+      (∃ mi len, decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) = some (mi, len)) ∧
       ∀ n len, decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) = some (.callSym n, len) →
         Room 1 (m'.reg 4)) := by
   have noCall : ∀ {p}, Stopped (image RomCode.romCode) b m.st p → ∀ n len,
@@ -118,12 +119,14 @@ theorem rom_entry_events (b : Nat) (hb : b + (image RomCode.romCode).length < 2 
     by_cases hl : p.rip < b + (image RomCode.romCode).length
     · exact hl
     · rw [List.drop_eq_nil_of_le (by omega), decode_nil] at hd; cases hd
+  have inDec : ∀ {p}, Stopped (image RomCode.romCode) b m.st p →
+      ∃ mi len, decode p.rip ((image RomCode.romCode).drop (p.rip - b)) = some (mi, len) := fun {p} ⟨_, hd, _⟩ => ⟨_, _, hd⟩
   rcases hr.through (rom_entry_machine b hb m hsh hpc) with ⟨p, hp | hp, h1, h2⟩ | ⟨m', h1, hm, e⟩
   · exact .inl ⟨p, hp, h1, h2⟩
   · refine .inr ?_
     have hw := within_of h1 .refl (.inr hp)
     rcases stopped_end hp h2 with rfl | rfl
-    · exact ⟨hw, fun m' e => by cases e; exact ⟨inHlt hp, noCall hp⟩⟩
+    · exact ⟨hw, fun m' e => by cases e; exact ⟨inHlt hp, inDec hp, noCall hp⟩⟩
     · exact ⟨hw, fun m' e => nomatch e⟩
   · obtain ⟨p, hp, h2⟩ := hm.exists
     have hw := within_of h1 h2 hp
@@ -132,10 +135,12 @@ theorem rom_entry_events (b : Nat) (hb : b + (image RomCode.romCode).length < 2 
       | done hp' =>
         rcases hp' with hp' | hp'
         · exact .inl ⟨m', hp', h1, .refl⟩
-        · exact .inr ⟨hw, fun _ e => by cases e; exact ⟨inHlt hp', noCall hp'⟩⟩
+        · exact .inr ⟨hw, fun _ e => by cases e; exact ⟨inHlt hp', inDec hp', noCall hp'⟩⟩
       | step he _ =>
         obtain ⟨_, hs⟩ := he
-        exact .inr ⟨hw, fun _ e => by cases e; exact ⟨hs.inside, fun _ _ => room_at hs⟩⟩
+        have hd : ∃ mi len, decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) = some (mi, len) := by
+          obtain ⟨mi, len, _, hd, _⟩ := hs; exact ⟨mi, len, hd⟩
+        exact .inr ⟨hw, fun _ e => by cases e; exact ⟨hs.inside, hd, fun _ _ => room_at hs⟩⟩
     · exact .inr ⟨hw, fun _ e => nomatch e⟩
 
 /-! ## 32-bit -/
@@ -257,6 +262,7 @@ theorem rom_boot_events (cpu : Cpu) {img32 rest : List Piece} {b32 A : Nat} (hb3
             IRuns (image RomCode.romCode) b p s') ∨
           (Within m64.st s'.st ∧ ∀ m', s' = .run m' →
             (b ≤ m'.rip ∧ m'.rip < b + (image RomCode.romCode).length) ∧
+            (∃ mi len, decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) = some (mi, len)) ∧
             ∀ n len, decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) = some (.callSym n, len) →
               Room 1 (m'.reg 4)) := by
   have hP := runs32_end hb32 himg (fun m h => by

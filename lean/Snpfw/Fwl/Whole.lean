@@ -59,6 +59,8 @@ inductive W where
   | high (cr3 : UInt32) (a : Asm.A)
   /-- 64-bit mode, in the compiled program, or in what it has jumped to -/
   | prog (c : RX)
+  /-- 64-bit mode, in `rom/handlers.S` after an event in the program at `c`, `a0` the CPU then -/
+  | vc (c : RX) (a0 a : Asm.A)
   | off
 
 /-- `s'` is `s` after an instruction of `fw_reset32` that leaves `m'` in `M32.lean`'s terms: the segments and
@@ -94,6 +96,39 @@ structure Enter (cpos : Nat) (cr3 : UInt32) (a : Asm.A) (c : RX) : Prop where
   shared : ∀ x : UInt64, c.st.shared x = true →
     x.toNat < 2 ^ 32 ∧ ∃ pa, walk cpos (fun k => (a.cell (UInt64.ofNat k)).toNat) cr3.toNat x.toNat = some (pa, false)
 
+/-- The CPU in the program's state `c`, in the handlers' machine's terms: the same RIP, registers, flags and memory below
+4 GB (`n` and `log`, the handlers' machine's bookkeeping, anything). -/
+structure View (c : RX) (a : Asm.A) : Prop where
+  rip : a.rip = UInt64.ofNat c.rip
+  reg : ∀ q, q < 16 → a.reg q = c.reg q
+  zf : a.zf = c.zf
+  cf : a.cf = c.cf
+  mem : ∀ x : UInt64, x.toNat < 2 ^ 32 → byteOf a.cell x = c.st.mem x
+
+/-- The host's answers to the handlers after an event in the program at `c`, with the CPU then `a0`: as the host's, but the
+one a port instruction's #VC asks for is the program's next one (`c.st.host c.st.nexit`).  Each answer is the host's to
+choose, so for any one run of the CPU the program's stream can be the one that holds that answer: no run is lost. -/
+def vcE (E : Asm.Env) (c : RX) (a0 : Asm.A) : Asm.Env :=
+  { E with any := fun n => if n = a0.n + 5 then c.st.host c.st.nexit else E.any n }
+
+/-- The memory after the handlers ran for the program at `c`, the CPU now `a`: below 4 GB the handlers' cells. -/
+def backMem (c : RX) (a : Asm.A) : UInt64 → UInt8 := fun x => if x.toNat < 2 ^ 32 then byteOf a.cell x else c.st.mem x
+
+/-- The firmware's state when the handlers return: the memory; and, of what only the proofs look at (the trace, the count of
+the host's answers), what the port instruction at `c`, if it is one, does. -/
+def backSt (romBase : Nat) (img : List Piece) (c : RX) (a : Asm.A) : St :=
+  match portAt (img.drop (c.rip - romBase)) with
+  | some (.inP w, _) =>
+    { c.st with mem := backMem c a, nexit := c.st.nexit + 1, trace := c.st.trace ++ [.ioIn (UInt64.ofNat w) (c.reg 2 &&& 0xFFFF)] }
+  | some (.outP w, _) =>
+    { c.st with mem := backMem c a,
+                trace := c.st.trace ++ [.ioOut (UInt64.ofNat w) (c.reg 2 &&& 0xFFFF) (c.reg 0 &&& portMask w)] }
+  | _ => { c.st with mem := backMem c a }
+
+/-- The program's state when the handlers return to it: the CPU's RIP, registers, flags and memory (`backSt`). -/
+def back (romBase : Nat) (img : List Piece) (c : RX) (a : Asm.A) : RX :=
+  ⟨a.rip.toNat, fun q => if q < 16 then a.reg q else c.reg q, a.zf, a.cf, backSt romBase img c a⟩
+
 inductive Step (H : Hw) : W → W → Prop where
   /-- `rom/start.S` -/
   | start {s s' cr3 cr4 efer} : Start.step H.o s = some s' → Step H (.low s cr3 cr4 efer) (.low s' cr3 cr4 efer)
@@ -116,8 +151,19 @@ inductive Step (H : Hw) : W → W → Prop where
       a.rip ≠ Asm.fwEntry → Asm.deliver H.E a v err = some a' → Step H (.high cr3 a) (.high cr3 a')
   /-- `fw_entry` -/
   | enter {cr3 a c} : a.rip = Asm.fwEntry → Enter H.cpos cr3 a c → Step H (.high cr3 a) (.prog c)
-  /-- the compiled program (under SEV-SNP its port instructions are a #VC, which the handler makes the same step) -/
-  | prog {c c'} : RStep prog romBase c c' → Step H (.prog c) (.prog c')
+  /-- the compiled program, but for its port instructions: under SEV-SNP they are a #VC -/
+  | prog {c c'} : portAt (prog.drop (c.rip - romBase)) = none → RStep prog romBase c c' → Step H (.prog c) (.prog c')
+  /-- an event in the program, the CPU's own #VC at a port instruction too: the handlers' machine takes it.  (In what the
+  program has jumped to, events are that code's.) -/
+  | pevent {c a0 a1} (v : Nat) (err : Option UInt64) : v < 32 → romBase ≤ c.rip → c.rip < romBase + prog.length → View c a0 → Asm.deliver (vcE H.E c a0) a0 v err = some a1 →
+      Step H (.prog c) (.vc c a0 a1)
+  /-- the handlers, for the program -/
+  | vcAsm {c a0 a a'} : Asm.stepA (vcE H.E c a0) a = some a' → Step H (.vc c a0 a) (.vc c a0 a')
+  /-- an event there -/
+  | vcEvent {c a0 a a'} (v : Nat) (err : Option UInt64) : v < 32 → (∃ i k, Asm.fetch a.rip = some (i, k)) →
+      Asm.deliver (vcE H.E c a0) a v err = some a' → Step H (.vc c a0 a) (.vc c a0 a')
+  /-- out of the handlers: the program goes on -/
+  | resume {c a0 a} : Asm.fetch a.rip = none → Step H (.vc c a0 a) (.prog (back romBase prog c a))
   /-- the CPU stops for good -/
   | off {w} : Step H w .off
 

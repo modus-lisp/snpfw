@@ -298,6 +298,110 @@ theorem prog_rom {c0 c : RX} (h0 : At c0.mx) (r : RRuns c0 c) {x : UInt64} (hx :
   rw [hM x (romB_d hx), runs_rom r1 ht hx]
   rfl
 
+/-! ## The page tables, in the program -/
+
+/-- A byte of the page tables `fw_reset32` builds. -/
+abbrev TabB (x : UInt64) : Prop := (0x1000 ≤ x.toNat ∧ x.toNat < 0x7000) ∨ (0x8000 ≤ x.toNat ∧ x.toNat < 0x9000)
+
+theorem tabB_region {x : UInt64} (h : TabB x) :
+    Boot.Region Proofs.Rom.tables_pages 0x6000 x ∨ Boot.Region Proofs.Rom.pt_page 0x1000 x := by
+  rcases h with h | h
+  · refine .inl ⟨x.toNat - 0x1000, by omega, ?_⟩
+    apply UInt64.toNat_inj.mp
+    simp only [Proofs.Rom.tables_pages, UInt64.toNat_add, UInt64.toNat_ofNat', UInt64.reduceToNat]
+    omega
+  · refine .inr ⟨x.toNat - 0x8000, by omega, ?_⟩
+    apply UInt64.toNat_inj.mp
+    simp only [Proofs.Rom.pt_page, UInt64.toNat_add, UInt64.toNat_ofNat', UInt64.reduceToNat]
+    omega
+
+theorem tabB_d {x : UInt64} (h : TabB x) : ¬ InD x := by
+  intro hd
+  rcases hd with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rcases h with ⟨h3, h4⟩ | ⟨h3, h4⟩ <;> omega
+
+/-- No byte touched from `s` to `s'` is the tables'. -/
+def NoTab (s s' : St) : Prop := ∀ l, s'.seen = s.seen ++ l → ∀ a ∈ l,
+  ¬ Boot.Region Proofs.Rom.tables_pages 0x6000 a.addr ∧ ¬ Boot.Region Proofs.Rom.pt_page 0x1000 a.addr
+
+theorem NoTab.split {s0 s1 s2 : St} (h : NoTab s0 s2) (h1 : s0.seen <+: s1.seen) (h2 : s1.seen <+: s2.seen) :
+    NoTab s0 s1 ∧ NoTab s1 s2 := by
+  obtain ⟨l1, e1⟩ := h1
+  obtain ⟨l2, e2⟩ := h2
+  refine ⟨fun l e a ha => h (l ++ l2) (by rw [← e2, e, List.append_assoc]) a (List.mem_append_left _ ha),
+    fun l e a ha => h (l1 ++ l) (by rw [e, ← e1, List.append_assoc]) a (List.mem_append_right _ ha)⟩
+
+theorem noTab_of {s0 s : St} (h : Proofs.Rom.TouchesOK s0 s) : NoTab s0 s := by
+  obtain ⟨L, eL, hL⟩ := h
+  intro l e a ha
+  rw [e] at eL
+  have := hL a (by rw [← List.append_cancel_left eL]; exact ha)
+  exact ⟨this.2.2.2.2.1, this.2.2.2.2.2.1⟩
+
+theorem noTab_touch {s s' : St} {w : Bool} {a : UInt64} {n : Nat} (h : NoTab s s')
+    (e : s'.seen = s.seen ++ Prim.touch s w a n) {i : Nat} (hi : i < n) {x : UInt64} (hx : TabB x)
+    (hxa : x = a + UInt64.ofNat i) : False := by
+  have := h _ e _ (List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩)
+  simp only at this
+  rw [← hxa] at this
+  rcases tabB_region hx with r | r
+  · exact this.1 r
+  · exact this.2 r
+
+/-- A step of the program changes no byte of the tables, if it touches none. -/
+theorem mexec_tab {img : List Piece} {b next : Nat} {mi : MInstr} {m m' : MX} (h : MExec img b next mi m m')
+    (hn : NoTab m.st m'.st) {x : UInt64} (hx : TabB x) : m'.st.mem x = m.st.mem x := by
+  cases h with
+  | callSym _ hr _ hrun _ _ _ =>
+    obtain ⟨s2, -, rfl, -, -⟩ := prim_none (M := m.st.mem) hr hrun
+    rfl
+  | loadZx8 h => cases h; rfl
+  | loadRdi h => rw [load64_eq] at h; cases h; rfl
+  | store8Rdi h =>
+    cases h
+    show (if x == m.reg 7 then _ else _) = _
+    rw [if_neg]
+    intro e
+    rw [beq_iff_eq] at e
+    exact noTab_touch hn rfl (i := 0) (by decide) hx (by rw [e, show UInt64.ofNat 0 = 0 from rfl, UInt64.add_zero])
+  | storeRdi h =>
+    cases h
+    show (if (x - m.reg 7).toNat < 8 then _ else _) = _
+    rw [if_neg]
+    intro hl
+    exact noTab_touch hn rfl hl hx (by rw [UInt64.ofNat_toNat, add_sub_self])
+  | _ => rfl
+
+theorem runs_tab {img : List Piece} {b : Nat} {m m' : MX} (h : Runs img b m m') (hn : NoTab m.st m'.st)
+    {x : UInt64} (hx : TabB x) : m'.st.mem x = m.st.mem x := by
+  induction h with
+  | refl => rfl
+  | step h1 r ih =>
+    obtain ⟨_, _, _, _, hx1⟩ := h1
+    have p1 := (mstep_ext ⟨_, _, ‹_›, ‹_›, hx1⟩).1.2
+    obtain ⟨n1, n2⟩ := hn.split p1 r.ext.1.2
+    rw [ih n2, mexec_tab hx1 n1 hx]
+
+/-- **The program changes no byte of the page tables**, whatever the host does and whatever events it injects. -/
+theorem prog_tab {c0 c : RX} (h0 : At c0.mx) (r : RRuns c0 c) {x : UInt64} (hx : TabB x) : c.st.mem x = c0.st.mem x := by
+  obtain ⟨p, ip, M, rfl, hM, -⟩ := one_memory h0 r
+  have hb : romBase + (image RomCode.romCode).length < 2 ^ 64 := by
+    have := prog_fits
+    unfold prog at this; omega
+  obtain ⟨p1, r1, e1⟩ := ip.runs
+  have e : p1 = p := by rcases e1 with e | e <;> cases e; rfl
+  subst e
+  have ht : NoTab c0.mx.st p1.st := by
+    rcases rom_entry_events romBase hb c0.mx h0.shared h0.rip ip with ⟨p', hp, -, ip'⟩ | ⟨hw, -⟩
+    · have hout := entered_out hp
+      cases ip' with
+      | refl => obtain ⟨_, -, -, -, ht⟩ := hp; exact noTab_of ht
+      | step h1 _ => exact absurd h1.inside.1 (Nat.not_le.mpr hout)
+      | port hb' _ _ _ => exact absurd hb' (Nat.not_le.mpr hout)
+    · obtain ⟨_, _, _, _, ht⟩ := hw; exact noTab_of ht
+  show M x = _
+  rw [hM x (tabB_d hx), runs_tab r1 ht hx]
+  rfl
+
 /-! ## The whole machine -/
 
 /-- The ROM's bytes are as at reset (`mem0`), in each machine's terms. -/
@@ -305,6 +409,7 @@ def RomKept (mem0 : Nat → UInt8) : W → Prop
   | .low s _ _ _ => ∀ x, 0xFFFF0000 ≤ x → x < 2 ^ 32 → s.mem x = mem0 x
   | .high _ a => ∀ x : UInt64, RomB x → byteOf a.cell x = mem0 x.toNat
   | .prog c => ∀ x : UInt64, RomB x → c.st.mem x = mem0 x.toNat
+  | .vc _ _ a => ∀ x : UInt64, RomB x → byteOf a.cell x = mem0 x.toNat
   | .off => True
 
 /-- The cell a byte of the ROM is in is the ROM's. -/
@@ -322,34 +427,38 @@ theorem byteOf_ck {a a' : Asm.A} (h : CK a a') {x : UInt64} (hx : RomB x) : byte
 
 /-- **Before the program**, in 16-, 32- and 64-bit mode, from reset: the ROM's bytes are as they were. -/
 theorem kept_before {H : Hw} {s0 : Start.S} {c3 c4 : UInt32} {ef : UInt64} {w : W} (r : Run H (.low s0 c3 c4 ef) w)
-    (hp : ∀ c, w ≠ .prog c) : RomKept s0.mem w := by
-  revert hp
+    (hp : ∀ c, w ≠ .prog c) (hv : ∀ c a0 a, w ≠ .vc c a0 a) : RomKept s0.mem w := by
+  revert hp hv
   induction r with
-  | refl => intro _ x _ _; rfl
+  | refl => intro _ _ x _ _; rfl
   | step _ st ih =>
-    intro hp
+    intro hp hv
     cases st with
     | start e =>
       intro x h1 h2
-      rw [step_keeps e h1]; exact ih (fun _ h => nomatch h) x h1 h2
+      rw [step_keeps e h1]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x h1 h2
     | @code32 _ s' _ _ _ _ _ st w32 =>
       intro x h1 h2
       have e : s'.mem x = _ := congrFun (congrArg S32.mem w32.m32) x
-      rw [e, step32_keeps st h1]; exact ih (fun _ h => nomatch h) x h1 h2
+      rw [e, step32_keeps st h1]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x h1 h2
     | event32 e _ hd =>
       intro x h1 h2
-      rw [deliver_keeps hd h1]; exact ih (fun _ h => nomatch h) x h1 h2
+      rw [deliver_keeps hd h1]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x h1 h2
     | far _ _ _ _ _ _ fa =>
       intro x hx
-      rw [fa.mem x hx.2]; exact ih (fun _ h => nomatch h) x.toNat hx.1 hx.2
+      rw [fa.mem x hx.2]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x.toNat hx.1 hx.2
     | asm e =>
       intro x hx
-      rw [byteOf_ck (stepA_ck e) hx]; exact ih (fun _ h => nomatch h) x hx
+      rw [byteOf_ck (stepA_ck e) hx]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x hx
     | event64 _ _ _ _ _ hd =>
       intro x hx
-      rw [byteOf_ck (deliver_ck hd) hx]; exact ih (fun _ h => nomatch h) x hx
+      rw [byteOf_ck (deliver_ck hd) hx]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x hx
     | enter => exact absurd rfl (hp _)
     | prog => exact absurd rfl (hp _)
+    | pevent => exact absurd rfl (hv _ _ _)
+    | vcAsm => exact absurd rfl (hv _ _ _)
+    | vcEvent => exact absurd rfl (hv _ _ _)
+    | resume => exact absurd rfl (hp _)
     | off => trivial
 
 end Snpfw.Proofs.RomKept

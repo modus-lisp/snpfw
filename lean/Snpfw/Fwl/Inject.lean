@@ -155,14 +155,18 @@ theorem Runs.ext {img : List Piece} {b : Nat} {m m' : MX} (h : Runs img b m m') 
 
 theorem decode_nil (r : Nat) : decode r [] = none := rfl
 
+theorem MStep.inside_of {img : List Piece} {b r : Nat} (hb : b ≤ r) {p : MInstr × Nat} (hd : decode r (img.drop (r - b)) = some p) :
+    b ≤ r ∧ r < b + img.length := by
+  refine ⟨hb, ?_⟩
+  by_cases hl : r < b + img.length
+  · exact hl
+  · rw [List.drop_eq_nil_of_le (by omega), decode_nil] at hd; cases hd
+
 /-- The bytes a step runs are the image's. -/
 theorem MStep.inside {img : List Piece} {b : Nat} {m m' : MX} (h : MStep img b m m') :
     b ≤ m.rip ∧ m.rip < b + img.length := by
   obtain ⟨mi, len, hb, hd, _⟩ := h
-  refine ⟨hb, ?_⟩
-  by_cases hl : m.rip < b + img.length
-  · exact hl
-  · rw [List.drop_eq_nil_of_le (by omega), decode_nil] at hd; cases hd
+  exact inside_of hb hd
 
 /-! ## 32-bit -/
 

@@ -4,6 +4,7 @@ import Snpfw.Proofs.Gp32
 import Snpfw.Proofs.Events
 import Snpfw.Proofs.OneMemory
 import Snpfw.Proofs.RomKept
+import Snpfw.Proofs.VcJoin
 
 /-!
 # From the reset vector to the kernel, whatever the host injects
@@ -66,6 +67,27 @@ theorem cell_word {cell : UInt64 → UInt64} {m : Nat → UInt8} (h : ∀ x : UI
   unfold word
   rw [show m a = m (a + 0) from rfl, b 0 (by decide), b 1 (by decide), b 2 (by decide), b 3 (by decide), b 4 (by decide),
     b 5 (by decide), b 6 (by decide), b 7 (by decide)]
+  generalize (cell (UInt64.ofNat a)).toNat = v at hv
+  simp only [Nat.mul_zero, Nat.pow_zero, Nat.div_one, Nat.reduceMul, Nat.reducePow]
+  omega
+
+/-- The quadword of a cell's bytes is the cell. -/
+theorem rdW_cell {mem : UInt64 → UInt8} {cell : UInt64 → UInt64} {a : Nat} (ha : a % 8 = 0) (hl : a + 8 ≤ 2 ^ 32)
+    (h : ∀ x : UInt64, a ≤ x.toNat → x.toNat < a + 8 → mem x = byteOf cell x) : rdW mem (UInt64.ofNat a) = cell (UInt64.ofNat a) := by
+  have b : ∀ j < 8, (mem (UInt64.ofNat a + UInt64.ofNat j)).toNat = (cell (UInt64.ofNat a)).toNat / 2 ^ (8 * j) % 256 := fun j hj => by
+    have e : (UInt64.ofNat a + UInt64.ofNat j).toNat = a + j := by
+      rw [← UInt64.ofNat_add, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    rw [h _ (by omega) (by omega), byteOf_nat cell a j e ha hj]
+  have hv := (cell (UInt64.ofNat a)).toNat_lt
+  have b0 := b 0 (by decide)
+  rw [show UInt64.ofNat 0 = 0 from rfl, UInt64.add_zero] at b0
+  apply UInt64.toNat_inj.mp
+  unfold rdW
+  rw [b0, show (1 : UInt64) = UInt64.ofNat 1 from rfl, show (2 : UInt64) = UInt64.ofNat 2 from rfl,
+    show (3 : UInt64) = UInt64.ofNat 3 from rfl, show (4 : UInt64) = UInt64.ofNat 4 from rfl, show (5 : UInt64) = UInt64.ofNat 5 from rfl,
+    show (6 : UInt64) = UInt64.ofNat 6 from rfl, show (7 : UInt64) = UInt64.ofNat 7 from rfl,
+    b 1 (by decide), b 2 (by decide), b 3 (by decide), b 4 (by decide), b 5 (by decide), b 6 (by decide), b 7 (by decide),
+    UInt64.toNat_ofNat']
   generalize (cell (UInt64.ofNat a)).toNat = v at hv
   simp only [Nat.mul_zero, Nat.pow_zero, Nat.div_one, Nat.reduceMul, Nat.reducePow]
   omega
@@ -431,16 +453,6 @@ end
 
 /-! ## 64-bit mode, in `rom/handlers.S` -/
 
-theorem runs_trans {E : Asm.Env} {a b c : Asm.A} (h : Asm.Runs E a b) (r : Asm.Runs E b c) : Asm.Runs E a c := by
-  induction r with
-  | refl => exact h
-  | step _ e ih => exact .step ih e
-  | event v err hv _ e ih => exact .event v err hv ih e
-
-theorem gone_next {E : Asm.Env} {a a1 : Asm.A} (h : Asm.Gone E a) (r : Asm.Runs E a a1) : Asm.Gone E a1 := fun a' r' => by
-  obtain ⟨s, f⟩ := h a' (runs_trans r r')
-  exact ⟨fun x hx => (s x hx).trans ((h a1 r).1 x hx).symm, f⟩
-
 /-- Without events there is one run. -/
 theorem steps_linear {E : Asm.Env} {a x y : Asm.A} (h : Asm.Steps E a x) (h' : Asm.Steps E a y) : Asm.Steps E x y ∨ Asm.Steps E y x := by
   induction h with
@@ -473,6 +485,8 @@ structure Entry (mem0 : Nat → UInt8) (c : RX) : Prop where
   shared : ∀ x, c.st.shared x = true → Boot.Region Rom.desc 4096 x ∨ Boot.Region Rom.bounce 0x10000 x ∨
     Boot.Region Proofs.Rom.ghcb_page 4096 x
   mem : ∀ x : UInt64, (0x9000 ≤ x.toNat ∧ x.toNat < 0x70000) ∨ (0x80000 ≤ x.toNat ∧ x.toNat < 2 ^ 32) → c.st.mem x = mem0 x.toNat
+  -- the page tables' first entry has a C-bit, which is what the handlers look at
+  cbit : (rdW c.st.mem 0x1000 >>> 32) &&& 0xFFFFF ≠ 0
 
 theorem jumped_cbit {mem0 : Nat → UInt8} {cr3 : UInt32} {a : Asm.A} (h : Jumped mem0 cr3 a) :
     (a.cell 0x1000 >>> 32) &&& 0xFFFFF ≠ 0 := by
@@ -541,7 +555,7 @@ theorem entry_of {E : Asm.Env} (ok : E.Ok) {mem0 : Nat → UInt8} {cr3 : UInt32}
     rw [hE] at h3
     rw [(Nat.pow_right_inj (by decide : 1 < 2)).mp h3]; exact h1
   rw [hE] at ht
-  refine ⟨by rw [en.rip, hr], ?_, fun x hx => ?_⟩
+  refine ⟨by rw [en.rip, hr], ?_, fun x hx => ?_, ?_⟩
   · let T : Nat → Nat := fun k => if k = 0x80A8 then entry (2 ^ cpos) k else (a'.cell (UInt64.ofNat k)).toNat
     have hT : (fun k => (a'.cell (UInt64.ofNat k)).toNat) = ghcbOpen T := by
       funext k
@@ -576,6 +590,10 @@ theorem entry_of {E : Asm.Env} (ok : E.Ok) {mem0 : Nat → UInt8} {cr3 : UInt32}
         rw [e] at this
         omega
     unfold byteOf; rw [hm _ hs]
+  · rw [show (0x1000 : UInt64) = UInt64.ofNat 0x1000 from rfl,
+      rdW_cell (cell := a'.cell) (by decide) (by decide) fun x _ h => en.mem x (by omega)]
+    show (a'.cell 0x1000 >>> 32) &&& 0xFFFFF ≠ 0
+    rw [hm 0x1000 (by decide)]; exact jumped_cbit j
 
 /-- **One step in 64-bit mode before the program.** -/
 theorem high_step {H : Hw} (ok : H.E.Ok) {mem0 : Nat → UInt8} (hc : ∀ M, snpMask mem0 = some M → M.toNat * 4294967296 = 2 ^ H.cpos)
@@ -610,15 +628,23 @@ of the run since `c0` is of this run's own entry, not of some state chosen to su
 def EnteredAt (H : Hw) (w0 : W) (c0 : RX) : Prop :=
   ∃ cr3 a, Run H w0 (.high cr3 a) ∧ a.rip = Asm.fwEntry ∧ Enter H.cpos cr3 a c0
 
-/-- The CPU is in the ROM, or stopped, and has handed nothing over.  In the program, when it is at a call of a primitive of
-`rom/handlers.S`, RSP is in the stack with the room that `call_vmgexit` and `call_pvalidate` need; and the stack's words
-are private memory, so what a pop or a `ret` reads is what was pushed (`Priv`). -/
+/-- The program is at `c`, in the ROM, on a run from its entry that has handed nothing over.  When it is at a call of a
+primitive of `rom/handlers.S`, RSP is in the stack with the room that `call_vmgexit` and `call_pvalidate` need; and the
+stack's words are private memory, so what a pop or a `ret` reads is what was pushed (`Priv`). -/
+def InProg (H : Hw) (w0 : W) (mem0 : Nat → UInt8) (c : RX) : Prop :=
+  romBase ≤ c.rip ∧ c.rip < romBase + prog.length ∧
+    (∀ n len, decode c.rip (prog.drop (c.rip - romBase)) = some (.callSym n, len) → Room 1 (c.reg 4)) ∧
+    (∀ a, InStk a → Priv c.st a) ∧ ∃ c0, EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ Within c0.st c.st
+
+/-- The CPU is in the ROM, or stopped, and has handed nothing over. -/
 def InRom (H : Hw) (w0 : W) (mem0 : Nat → UInt8) : W → Prop
   | .low s _ _ _ => romBase ≤ s.cs.base + s.eip ∧ s.cs.base + s.eip < 2 ^ 32
   | .high _ a => a.rip = Asm.fwEntry ∨ ∃ i k, Asm.fetch a.rip = some (i, k)
-  | .prog c => romBase ≤ c.rip ∧ c.rip < romBase + prog.length ∧
-      (∀ n len, decode c.rip (prog.drop (c.rip - romBase)) = some (.callSym n, len) → Room 1 (c.reg 4)) ∧
-      (∀ a, InStk a → Priv c.st a) ∧ ∃ c0, EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ Within c0.st c.st
+  | .prog c => InProg H w0 mem0 c
+  -- in the handlers after an event in the program: nothing but the handlers' stack page has changed since; and the CPU
+  -- is at one of their instructions, or back in the program with its port instruction done
+  | .vc c a0 a => InProg H w0 mem0 c ∧ View c a0 ∧ Asm.Same a0 a ∧
+      ((∃ i k, Asm.fetch a.rip = some (i, k)) ∨ RStep prog romBase c (back romBase prog c a))
   -- stopped for good: the host may stop the CPU at any moment, after the hand-over too, so this says nothing
   | .off => True
 
@@ -626,23 +652,61 @@ def InRom (H : Hw) (w0 : W) (mem0 : Nat → UInt8) : W → Prop
 def InKernel (H : Hw) (w0 : W) (mem0 : Nat → UInt8) (w : W) : Prop :=
   ∃ c0 c, w = .prog c ∧ EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ REntered c0.st c
 
+/-- Where the program is, on a run from its entry: at the first instruction of the kernel, or in the ROM at an instruction. -/
+theorem prog_at {H : Hw} {w0 : W} {mem0 : Nat → UInt8} {c0 c : RX} (he : EnteredAt H w0 c0) (h : Entry mem0 c0) (i : RRuns c0 c) :
+    (REntered c0.st c ∧ c.rip < romBase) ∨
+    ((∃ mi len, decode c.rip (prog.drop (c.rip - romBase)) = some (mi, len)) ∧ InProg H w0 mem0 c) := by
+  have hb : romBase + (image RomCode.romCode).length < 2 ^ 64 := by
+    have := prog_fits
+    unfold prog at this; omega
+  have h0 : At c0.mx := ⟨h.rip.trans entry_at.symm, h.shared⟩
+  have hpriv := fun a ha => stack_private h0 i (a := a) ha
+  obtain ⟨p, ip, hsim⟩ := one_memory h0 i
+  rcases rom_entry_events romBase hb c0.mx h.shared (h.rip.trans entry_at.symm) ip with ⟨p', hp, -, i'⟩ | ⟨hw, hin⟩
+  · -- from the kernel's entry there is no step in the ROM
+    have hout := entered_out hp
+    have e : p' = p := by
+      cases i' with
+      | refl => rfl
+      | step h1 _ => exact absurd h1.inside.1 (Nat.not_le.mpr hout)
+      | port hb' _ _ _ => exact absurd hb' (Nat.not_le.mpr hout)
+    subst e
+    refine .inl ⟨entered_sim hsim hp, ?_⟩
+    obtain ⟨M, rfl, -⟩ := hsim; exact hout
+  · obtain ⟨⟨h1, h2⟩, hd, h3⟩ := hin p rfl
+    have h2 : p.rip < romBase + prog.length := by unfold prog; exact h2
+    obtain ⟨M, rfl, -⟩ := hsim
+    exact .inr ⟨hd, h1, h2, h3, hpriv, c0, he, i, h, hw⟩
+
+/-- The page tables' first entry still has its C-bit, in the handlers' machine's terms. -/
+theorem view_cbit {mem0 : Nat → UInt8} {c0 c : RX} (h : Entry mem0 c0) (i : RRuns c0 c) {a0 : Asm.A} (V : View c a0) :
+    (a0.cell 0x1000 >>> 32) &&& 0xFFFFF ≠ 0 := by
+  have e : rdW c0.st.mem (UInt64.ofNat 0x1000) = a0.cell (UInt64.ofNat 0x1000) := rdW_cell (by decide) (by decide) fun x h1 h2 => by
+    rw [V.mem x (by omega), RomKept.prog_tab ⟨h.rip.trans entry_at.symm, h.shared⟩ i (.inl ⟨h1, by omega⟩)]
+  have := h.cbit
+  rw [show (0x1000 : UInt64) = UInt64.ofNat 0x1000 from rfl, e] at this
+  exact this
+
 /-- **From the reset vector to the kernel.**  A CPU under SEV-SNP (SEV_STATUS[2:0] = 7) out of reset (`Reset`), with any
-registers and memory, the launch's CPUID page giving the C-bit's place (`hc`), the ROM holding Lean's bytes (`ok`): whatever the host
+registers and memory, the launch's CPUID page giving the C-bit's place (`hc`), the ROM holding Lean's bytes (`ok`, `hrom`): whatever the host
 answers, and whatever events it injects at whatever moments, at every moment after the CPU is at the first instruction of a
 kernel that the launch's hashes verify, with everything `Entered` says; or it is in the ROM, or stopped,
 and has handed nothing over.  And the ROM's pages in memory are as they were at reset (`RomKept`): nothing has written them. -/
-theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
+theorem whole {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
     (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (cr3 cr4 : UInt32) (efer : UInt64) {w : W}
     (r : Run H (.low s cr3 cr4 efer) w) :
     (InKernel H (.low s cr3 cr4 efer) s.mem w ∨ InRom H (.low s cr3 cr4 efer) s.mem w) ∧ RomKept.RomKept s.mem w := by
   -- where the CPU can be
   have key : w = .off ∨ (∃ s' c3 c4 ef, w = .low s' c3 c4 ef ∧ Low H s cr3 cr4 efer s' c3 c4 ef) ∨
       (∃ c3 a, w = .high c3 a ∧ High H.E s.mem c3 a) ∨
-      ∃ c0 c, w = .prog c ∧ EnteredAt H (.low s cr3 cr4 efer) c0 ∧ Entry s.mem c0 ∧ RRuns c0 c := by
+      (∃ c0 c, w = .prog c ∧ EnteredAt H (.low s cr3 cr4 efer) c0 ∧ Entry s.mem c0 ∧ RRuns c0 c) ∨
+      ∃ c0 c a0 a, w = .vc c a0 a ∧ EnteredAt H (.low s cr3 cr4 efer) c0 ∧ Entry s.mem c0 ∧ RRuns c0 c ∧
+        InProg H (.low s cr3 cr4 efer) s.mem c ∧ View c a0 ∧ VcInv H.E c a0 a := by
     induction r with
     | refl => exact .inr (.inl ⟨_, _, _, _, rfl, .start (k := 0) (by decide) rfl⟩)
     | step r' st ih =>
-      rcases ih with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, he, h, i⟩
+      rcases ih with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, he, h, i⟩ |
+        ⟨m0, m, a0, a, rfl, he, h, i, hin, V, I⟩
       · cases st; exact .inl rfl
       · rcases low_step h0 h7 h st with rfl | ⟨_, _, _, _, rfl, h⟩ | ⟨_, _, rfl, h⟩
         · exact .inl rfl
@@ -652,21 +716,36 @@ theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s :
         · exact .inl rfl
         · exact .inr (.inr (.inl ⟨_, _, rfl, h⟩))
         · cases st with
-          | enter hr en => exact .inr (.inr (.inr ⟨m, m, rfl, ⟨_, _, r', hr, en⟩, h, .refl⟩))
+          | enter hr en => exact .inr (.inr (.inr (.inl ⟨m, m, rfl, ⟨_, _, r', hr, en⟩, h, .refl⟩)))
       · cases st with
         | off => exact .inl rfl
-        | prog e => exact .inr (.inr (.inr ⟨m0, _, rfl, he, h, .step i e⟩))
+        | prog _ e => exact .inr (.inr (.inr (.inl ⟨m0, _, rfl, he, h, .step i e⟩)))
+        | @pevent _ a0 a1 v err hv h1 h2 V hd =>
+          rcases prog_at he h i with ⟨-, h3⟩ | ⟨hdec, hin⟩
+          · omega
+          · exact .inr (.inr (.inr (.inr ⟨m0, m, a0, a1, rfl, he, h, i, hin, V,
+              VcInv.start ok hrom V (view_cbit h i V) h1 h2 hdec hv hd⟩)))
+      · cases st with
+        | off => exact .inl rfl
+        | vcAsm e => exact .inr (.inr (.inr (.inr ⟨m0, m, a0, _, rfl, he, h, i, hin, V, I.asm e⟩)))
+        | vcEvent v err hv hf hd =>
+          exact .inr (.inr (.inr (.inr ⟨m0, m, a0, _, rfl, he, h, i, hin, V, I.event ok (view_cbit h i V) hf hv hd⟩)))
+        | resume hf => exact .inr (.inr (.inr (.inl ⟨m0, _, rfl, he, h, .step i (I.resume hf)⟩)))
   -- the ROM's bytes
-  have kept : RomKept.RomKept s.mem w := by
-    rcases key with rfl | ⟨s', c3, c4, ef, rfl, -⟩ | ⟨c3, a, rfl, -⟩ | ⟨m0, m, rfl, -, h, i⟩
-    · trivial
-    · exact RomKept.kept_before r (fun _ h => nomatch h)
-    · exact RomKept.kept_before r (fun _ h => nomatch h)
-    · intro x hx
+  have rom_mem : ∀ {m0 m : RX}, Entry s.mem m0 → RRuns m0 m → ∀ x : UInt64, RomKept.RomB x → m.st.mem x = s.mem x.toNat :=
+    fun h i x hx => by
       rw [RomKept.prog_rom ⟨h.rip.trans entry_at.symm, h.shared⟩ i hx]
       exact h.mem x (.inr ⟨by omega, hx.2⟩)
+  have kept : RomKept.RomKept s.mem w := by
+    rcases key with rfl | ⟨s', c3, c4, ef, rfl, -⟩ | ⟨c3, a, rfl, -⟩ | ⟨m0, m, rfl, -, h, i⟩ | ⟨m0, m, a0, a, rfl, -, h, i, -, V, I⟩
+    · trivial
+    · exact RomKept.kept_before r (fun _ h => nomatch h) (fun _ _ _ h => nomatch h)
+    · exact RomKept.kept_before r (fun _ h => nomatch h) (fun _ _ _ h => nomatch h)
+    · exact rom_mem h i
+    · intro x hx
+      rw [same_byte I.same (by unfold HandlerByte; omega), V.mem x hx.2]; exact rom_mem h i x hx
   refine ⟨?_, kept⟩
-  rcases key with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, he, h, i⟩
+  rcases key with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, he, h, i⟩ | ⟨m0, m, a0, a, rfl, -, -, -, hin, V, I⟩
   · exact .inr trivial
   · refine .inr ?_
     show romBase ≤ _ ∧ _
@@ -692,24 +771,10 @@ theorem whole {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s :
     cases h with
     | on j st => exact on_code j.rip st
     | gone g => exact .inr (g a (.refl _)).2.1
-  · have hb : romBase + (image RomCode.romCode).length < 2 ^ 64 := by
-      have := prog_fits
-      unfold prog at this; omega
-    have h0 : At m0.mx := ⟨h.rip.trans entry_at.symm, h.shared⟩
-    have hpriv := fun a ha => stack_private h0 i (a := a) ha
-    obtain ⟨p, ip, hsim⟩ := one_memory h0 i
-    rcases rom_entry_events romBase hb m0.mx h.shared (h.rip.trans entry_at.symm) ip with ⟨p', hp, -, i'⟩ | ⟨hw, hin⟩
-    · -- from the kernel's entry there is no step in the ROM
-      refine .inl ⟨m0, m, rfl, he, i, h, entered_sim hsim ?_⟩
-      have hout := entered_out hp
-      cases i' with
-      | refl => exact hp
-      | step h1 _ => exact absurd h1.inside.1 (Nat.not_le.mpr hout)
-      | port hb' _ _ _ => exact absurd hb' (Nat.not_le.mpr hout)
-    · obtain ⟨⟨h1, h2⟩, h3⟩ := hin p rfl
-      have h2 : p.rip < romBase + prog.length := by unfold prog; exact h2
-      obtain ⟨M, rfl, -⟩ := hsim
-      exact .inr (And.intro h1 (And.intro h2 (And.intro h3 (And.intro hpriv ⟨m0, he, i, h, hw⟩))))
+  · rcases prog_at he h i with ⟨hk, -⟩ | ⟨-, hin⟩
+    · exact .inl ⟨m0, m, rfl, he, i, h, hk⟩
+    · exact .inr hin
+  · exact .inr ⟨hin, V, I.same, I.code⟩
 
 /-! ## The joins do happen -/
 

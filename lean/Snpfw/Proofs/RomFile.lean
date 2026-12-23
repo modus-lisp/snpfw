@@ -342,6 +342,6 @@ theorem whole_rom {H : Hw} (hr : Reads H.E) (hs : H.E.status = H.cpu.status) (h7
     (hc : ∀ M, Snp32.snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (cr3 cr4 : UInt32) (efer : UInt64) {w : W}
     (r : Run H (.low s cr3 cr4 efer) w) :
     (Whole.InKernel H (.low s cr3 cr4 efer) s.mem w ∨ Whole.InRom H (.low s cr3 cr4 efer) s.mem w) ∧ RomKept.RomKept s.mem w :=
-  Whole.whole (env_snp hr hs h7) h7 h0 hc cr3 cr4 efer r
+  Whole.whole (env_snp hr hs h7) (rom_is hr) h7 h0 hc cr3 cr4 efer r
 
 end Snpfw.Proofs.RomFile

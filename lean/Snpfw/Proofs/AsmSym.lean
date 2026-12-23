@@ -562,6 +562,24 @@ theorem Steps.trans {E : Env} {a b c : A} (h : Steps E a b) (h' : Steps E b c) :
   | refl => exact h'
   | step e _ ih => exact .step e (ih h')
 
+/-- A run without events, every state of which but the last `P` holds of. -/
+inductive StepsP (E : Env) (P : A → Prop) : A → A → Prop where
+  | refl (m : A) : StepsP E P m m
+  | step {m m1 m' : A} : P m → stepA E m = some m1 → StepsP E P m1 m' → StepsP E P m m'
+
+theorem StepsP.steps {E : Env} {P : A → Prop} {a b : A} (h : StepsP E P a b) : Steps E a b := by
+  induction h with
+  | refl => exact .refl _
+  | step _ e _ ih => exact .step e ih
+
+theorem StepsP.mono {E : Env} {P Q : A → Prop} (hq : ∀ x, P x → Q x) {a b : A} (h : StepsP E P a b) : StepsP E Q a b := by
+  induction h with
+  | refl => exact .refl _
+  | step hp e _ ih => exact .step (hq _ hp) e ih
+
+/-- At an instruction of `rom/handlers.S` that is not `out`: the symbolic run has no `out`. -/
+def Live (x : A) : Prop := ∃ i k, fetch x.rip = some (i, k) ∧ i ≠ .outAl
+
 theorem Rep.cond {s : S} {m : A} (h : Rep ν s m) {b : B} {v : Bool} (e : b.ev ν = v) :
     Rep ν { s with conds := (b, v) :: s.conds } m := by
   have hc : ∀ p ∈ (b, v) :: s.conds, p.1.ev ν = p.2 := fun p hp => by
@@ -572,7 +590,7 @@ theorem Rep.cond {s : S} {m : A} (h : Rep ν s m) {b : B} {v : Bool} (e : b.ev �
 
 /-- **The machine does one of the symbolic run's ends**, its conditions true. -/
 theorem srun_sound {C : Ctx} (ok : C.Ok ν) : ∀ (f : Nat) (s : S) (m : A) (l : List S), Rep ν s m → srun C f s = some l →
-    ∃ s' ∈ l, ∃ m', Steps ν.E m m' ∧ Rep ν s' m' ∧ SameC C ν m m' := by
+    ∃ s' ∈ l, ∃ m', StepsP ν.E (fun x => SameC C ν m x ∧ Live x) m m' ∧ Rep ν s' m' ∧ SameC C ν m m' := by
   intro f
   induction f with
   | zero => intro s m l _ h; cases h
@@ -588,11 +606,13 @@ theorem srun_sound {C : Ctx} (ok : C.Ok ν) : ∀ (f : Nat) (s : S) (m : A) (l :
         have step : ∀ {m1 : A}, execA ν.E m k i = some m1 → stepA ν.E m = some m1 := fun e => by
           rw [stepA, hi, hf]; exact e
         -- a step, and the run from there
-        have go : ∀ {s1 : S} {m1 : A} {l1 : List S}, execA ν.E m k i = some m1 → Rep ν s1 m1 → SameC C ν m m1 →
-            srun C f s1 = some l1 → ∃ s' ∈ l1, ∃ m', Steps ν.E m m' ∧ Rep ν s' m' ∧ SameC C ν m m' := by
-          intro s1 m1 l1 e g sm r
+        have go : ∀ {s1 : S} {m1 : A} {l1 : List S}, i ≠ .outAl → execA ν.E m k i = some m1 → Rep ν s1 m1 → SameC C ν m m1 →
+            srun C f s1 = some l1 → ∃ s' ∈ l1, ∃ m', StepsP ν.E (fun x => SameC C ν m x ∧ Live x) m m' ∧ Rep ν s' m' ∧
+              SameC C ν m m' := by
+          intro s1 m1 l1 hne e g sm r
           obtain ⟨s', hs', m', st, g', sm'⟩ := ih s1 m1 l1 g r
-          exact ⟨s', hs', m', .step (step e) st, g', sm.trans sm'⟩
+          exact ⟨s', hs', m', .step ⟨.refl m, i, k, by rw [hi, hf], hne⟩ (step e)
+            (st.mono fun x hx => ⟨sm.trans hx.1, hx.2⟩), g', sm.trans sm'⟩
         dsimp only at hl
         split at hl
         · rename_i c t
@@ -604,24 +624,24 @@ theorem srun_sound {C : Ctx} (ok : C.Ok ν) : ∀ (f : Nat) (s : S) (m : A) (l :
             simp only [execA, e]; rfl
           split at hl
           · rename_i e; rw [e] at hc
-            exact go (take hc.symm) (h.jump (t := .c t) rfl) (.refl _) hl
+            exact go (by intro h; cases h) (take hc.symm) (h.jump (t := .c t) rfl) (.refl _) hl
           · rename_i e; rw [e] at hc
-            exact go (pass hc.symm) (h.go hi k) (.refl _) hl
+            exact go (by intro h; cases h) (pass hc.symm) (h.go hi k) (.refl _) hl
           · obtain ⟨l1, h1, hl⟩ := Option.bind_eq_some_iff.mp hl
             obtain ⟨l2, h2, rfl⟩ := Option.map_eq_some_iff.mp hl
             cases hb : c.holds m.zf m.cf with
             | true =>
-              obtain ⟨s', hs', r⟩ := go (take hb) ((h.cond (hc.trans hb)).jump (t := .c t) rfl) (.refl _) h1
+              obtain ⟨s', hs', r⟩ := go (by intro h; cases h) (take hb) ((h.cond (hc.trans hb)).jump (t := .c t) rfl) (.refl _) h1
               exact ⟨s', List.mem_append_left _ hs', r⟩
             | false =>
-              obtain ⟨s', hs', r⟩ := go (pass hb) ((h.cond (hc.trans hb)).go hi k) (.refl _) h2
+              obtain ⟨s', hs', r⟩ := go (by intro h; cases h) (pass hb) ((h.cond (hc.trans hb)).go hi k) (.refl _) h2
               exact ⟨s', List.mem_append_right _ hs', r⟩
         · split at hl
           · rename_i hok
             rw [Bool.and_eq_true] at hok
             obtain ⟨s1, h1, hl⟩ := Option.bind_eq_some_iff.mp hl
             obtain ⟨m1, e, g, sm⟩ := sexec_sound ok h hi hok.1 hok.2 h1
-            exact go e g sm hl
+            exact go (by rintro rfl; cases h1) e g sm hl
           · cases hl
     · cases hl; exact ⟨s, List.mem_singleton.mpr rfl, m, .refl m, h, .refl m⟩
 

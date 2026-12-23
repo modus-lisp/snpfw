@@ -39,7 +39,12 @@ inductive Calm (H : Hw) : W → W → Prop where
       Start.desc s.gdtr sel = some (d, true) → Far n s a → Calm H (.low s cr3 cr4 efer) (.high cr3 a)
   | asm {cr3 a a'} : Asm.stepA H.E a = some a' → Calm H (.high cr3 a) (.high cr3 a')
   | enter {cr3 a c} : a.rip = Asm.fwEntry → Enter H.cpos cr3 a c → Calm H (.high cr3 a) (.prog c)
-  | prog {c c'} : RStep prog romBase c c' → Calm H (.prog c) (.prog c')
+  | prog {c c'} : portAt (prog.drop (c.rip - romBase)) = none → RStep prog romBase c c' → Calm H (.prog c) (.prog c')
+  /-- a port instruction: the CPU's own #VC, for port I/O, and the handlers' run, back to the program -/
+  | port {c a0 a1 p} : portAt (prog.drop (c.rip - romBase)) = some p → romBase ≤ c.rip → c.rip < romBase + prog.length → View c a0 →
+      Asm.deliver (vcE H.E c a0) a0 29 (some 0x7B) = some a1 → Calm H (.prog c) (.vc c a0 a1)
+  | vcAsm {c a0 a a'} : Asm.stepA (vcE H.E c a0) a = some a' → Calm H (.vc c a0 a) (.vc c a0 a')
+  | resume {c a0 a} : Asm.fetch a.rip = none → Calm H (.vc c a0 a) (.prog (back romBase prog c a))
 
 theorem Calm.step {H : Hw} {w w' : W} (h : Calm H w w') : Step H w w' := by
   cases h with
@@ -48,7 +53,10 @@ theorem Calm.step {H : Hw} {w w' : W} (h : Calm H w w') : Step H w w' := by
   | far a b c d e f g => exact .far a b c d e f g
   | asm e => exact .asm e
   | enter a b => exact .enter a b
-  | prog e => exact .prog e
+  | prog n e => exact .prog n e
+  | port _ a b V d => exact .pevent 29 _ (by decide) a b V d
+  | vcAsm e => exact .vcAsm e
+  | resume e => exact .resume e
 
 /-- Every run of the CPU left alone from `w` reaches `P`. -/
 inductive WReaches (H : Hw) (P : W → Prop) : W → Prop where
@@ -63,23 +71,77 @@ def Halted (H : Hw) (w0 : W) (mem0 : Nat → UInt8) : W → Prop
   | .high _ a => a.rip = Asm.hltA ∨ a.rip = Asm.hltA + 1
   -- the program's stop
   | .prog c => ∃ c0, EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ RStopped c0.st c
+  -- the handlers' halt: the host did not do the access of the port instruction (`i`: `in`) the program is at
+  | .vc c a0 a => ∃ c0, EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ (∃ (i : Bool) (w len : Nat),
+      portAt (prog.drop (c.rip - romBase)) = some (if i then .inP w else .outP w, len) ∧ ¬ Asm.Served (vcE H.E c a0) a0 i) ∧
+      Asm.Gone (vcE H.E c a0) a
   | .off => False
 
 /-! ## The program -/
 
-theorem prog_reaches {H : Hw} {Q : RX → Prop} {P : W → Prop} (hq : ∀ c, Q c → P (.prog c)) {c : RX}
-    (h : RReaches Q c) : WReaches H P (.prog c) := by
+theorem portAt_io {l : List Piece} {p : MInstr × Nat} (h : portAt l = some p) :
+    ∃ (i : Bool) (w len : Nat), p = (if i then .inP w else .outP w, len) := by
+  unfold portAt at h
+  split at h
+  · (repeat' split at h) <;> first
+      | (cases h; done)
+      | (cases h; exact ⟨true, _, _, rfl⟩)
+      | (cases h; exact ⟨false, _, _, rfl⟩)
+  · cases h
+
+/-- The handlers' machine in the program's state. -/
+theorem view_of (c : RX) : ∃ a, View c a := by
+  obtain ⟨cell, h⟩ := cells_of fun n => c.st.mem (UInt64.ofNat n)
+  exact ⟨⟨UInt64.ofNat c.rip, c.reg, c.zf, c.cf, cell, [], 0⟩, rfl, fun _ _ => rfl, rfl, rfl, fun x _ => by
+    rw [h, UInt64.ofNat_toNat]⟩
+
+/-- The program's run, its port instructions each a #VC, the handlers' instructions and the return. -/
+theorem prog_reaches {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) {w0 : W} {mem0 : Nat → UInt8} {c0 : RX}
+    (ea : EnteredAt H w0 c0) (hE : Entry mem0 c0) {Q : RX → Prop} {P : W → Prop} (hq : ∀ c, Q c → P (.prog c))
+    (hP : ∀ w, Halted H w0 mem0 w → P w) {c : RX} (h : RReaches Q c) : RRuns c0 c → WReaches H P (.prog c) := by
   induction h with
-  | done hc => exact .done (hq _ hc)
-  | step hex _ ih =>
-    obtain ⟨c', st⟩ := hex
-    refine .step ⟨_, .prog st⟩ fun w' st' => ?_
-    cases st' with
-    | prog e => exact ih _ e
+  | done hc => exact fun _ => .done (hq _ hc)
+  | @step c hex _ ih =>
+    intro i
+    cases hp : portAt (prog.drop (c.rip - romBase)) with
+    | none =>
+      obtain ⟨c', st⟩ := hex
+      refine .step ⟨_, .prog hp st⟩ fun w' st' => ?_
+      cases st' with
+      | prog _ e => exact ih _ e (i.step e)
+      | port h => rw [hp] at h; cases h
+    | some p =>
+      obtain ⟨_, _, _, h0, hd, hx⟩ := hex
+      have h1 := (MStep.inside_of h0 hd).2
+      -- what the #VC comes to, from any view of the program's state
+      have go := fun {a0 : Asm.A} (V : View c a0) => vc_event ok hrom V (view_cbit hE i V) h0 h1 ⟨_, _, hd⟩ (v := 29) (by decide) (some 0x7B)
+      obtain ⟨a0, V⟩ := view_of c
+      obtain ⟨a1, e, -⟩ := go V
+      refine .step ⟨_, .port hp h0 h1 V e⟩ fun w' st' => ?_
+      cases st' with
+      | prog h => rw [hp] at h; cases h
+      | @port _ a0 a1 _ _ _ _ V e =>
+        obtain ⟨y, e', a2, st, -, g⟩ := go V
+        rw [e] at e'; cases e'
+        clear e
+        induction st with
+        | refl =>
+          rcases g with ⟨g, hs⟩ | ⟨hf, hr⟩
+          · obtain ⟨io, w, len, rfl⟩ := portAt_io hp
+            exact .done (hP _ ⟨c0, ea, i, hE, ⟨io, w, len, hp, hs rfl rfl _ _ _ hp⟩, g⟩)
+          · refine .step ⟨_, .resume hf⟩ fun w' st' => ?_
+            cases st' with
+            | vcAsm e => simp only [Asm.stepA, hf] at e; cases e
+            | resume _ => exact ih _ hr (i.step hr)
+        | step hl e _ ih' =>
+          refine .step ⟨_, .vcAsm e⟩ fun w' st' => ?_
+          cases st' with
+          | vcAsm e' => rw [e] at e'; cases e'; exact ih' g
+          | resume hf => obtain ⟨-, _, _, h, -⟩ := hl; rw [hf] at h; cases h
 
 /-! ## 64-bit mode: the set-up, then `fw_entry` -/
 
-theorem high_reaches {H : Hw} (ok : H.E.Ok) {w0 : W} {mem0 : Nat → UInt8}
+theorem high_reaches {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) {w0 : W} {mem0 : Nat → UInt8}
     (hc : ∀ M, snpMask mem0 = some M → M.toNat * 4294967296 = 2 ^ H.cpos) {cr3 : UInt32} {a0 : Asm.A}
     (j : Jumped mem0 cr3 a0) (run : Run H w0 (.high cr3 a0)) :
     WReaches H (fun w => InKernel H w0 mem0 w ∨ Halted H w0 mem0 w) (.high cr3 a0) := by
@@ -103,9 +165,9 @@ theorem high_reaches {H : Hw} (ok : H.E.Ok) {w0 : W} {mem0 : Nat → UInt8}
           | enter hr2 en2 =>
             have hE := entry_of ok hc j r0 hr2 en2
             have ea : EnteredAt H w0 _ := ⟨_, _, run, hr2, en2⟩
-            exact prog_reaches (fun c ⟨rr, hq⟩ => hq.elim (fun he => .inl ⟨_, c, rfl, ea, rr, hE, he⟩)
-              (fun hs => .inr ⟨_, ea, rr, hE, hs⟩))
-              (rom_entry_one ⟨hE.rip.trans entry_at.symm, hE.shared⟩)
+            exact prog_reaches ok hrom ea hE (fun c ⟨rr, hq⟩ => hq.elim (fun he => .inl ⟨_, c, rfl, ea, rr, hE, he⟩)
+              (fun hs => .inr ⟨_, ea, rr, hE, hs⟩)) (fun _ h => .inr h)
+              (rom_entry_one ⟨hE.rip.trans entry_at.symm, hE.shared⟩) .refl
       · exact .done (.inr (.inl hl))
     | step e r ih =>
       intro r0 run
@@ -169,7 +231,7 @@ theorem code_reach {H : Hw} {w0 : W} (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {P32
         rw [hd] at hd'; cases hd'; cases hx
 
 /-- From `fw_reset32`'s first instruction, with the state `rom/start.S` leaves. -/
-theorem low_reaches {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s0 : Start.S} (h0 : Start.Reset s0)
+theorem low_reaches {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s0 : Start.S} (h0 : Start.Reset s0)
     (hc : ∀ M, snpMask s0.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) {c3 c4 : UInt32} {ef : UInt64}
     {s1 : Start.S} (r : Start.run H.o 17 s0 = some s1) {w0 : W} (run : Run H w0 (.low s1 c3 c4 ef)) :
     WReaches H (fun w => InKernel H w0 s0.mem w ∨ Halted H w0 s0.mem w) (.low s1 c3 c4 ef) := by
@@ -195,7 +257,7 @@ theorem low_reaches {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7
         have hdec : decode32 s.eip (reset32.drop (s.eip - reset32At)) = some (.ljmp 0x10 "fw_snp_entry", 7) := hdec
         rw [hd] at hdec; cases hdec
         rw [entryMask_snp _ _ h7] at hE
-        refine high_reaches ok hc ⟨?_, hf.log, hc3, ⟨E, hE, fun k h1 h2 h3 => ?_⟩, fun x hx h' => ?_⟩ run'
+        refine high_reaches ok hrom hc ⟨?_, hf.log, hc3, ⟨E, hE, fun k h1 h2 h3 => ?_⟩, fun x hx h' => ?_⟩ run'
         · have := hf.rip; rw [snp_entry_at] at this; exact (Option.some.inj this).symm
         · rw [cell_word hf.mem h3 (by omega)]; exact hw k h1 h2 h3
         · rw [hf.mem x hx]; exact hm _ h'
@@ -243,12 +305,12 @@ the launch's CPUID page giving the C-bit's place (`hc`), the ROM holding Lean's 
 injects no event and does not stop the CPU, whatever else it answers, reaches the first instruction of a kernel entered
 as `Entered` says (verified kernel, initrd and command line, a correct zero page), or stops for good in one of the
 firmware's three refusals, having handed nothing over. -/
-theorem boots {H : Hw} (ok : H.E.Ok) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
+theorem boots {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
     (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (cr3 cr4 : UInt32) (efer : UInt64) :
     WReaches H (fun w => InKernel H (.low s cr3 cr4 efer) s.mem w ∨ Halted H (.low s cr3 cr4 efer) s.mem w)
       (.low s cr3 cr4 efer) := by
   obtain ⟨s1, r, -⟩ := start_ok H.o h0
-  exact start_reach h0 r (low_reaches ok h7 h0 hc r) 17 0 rfl s rfl .refl
+  exact start_reach h0 r (low_reaches ok hrom h7 h0 hc r) 17 0 rfl s rfl .refl
 
 /-- **A CPU that reads this file, left alone, boots** (`boots`, with `Proofs/RomFile.lean`'s file). -/
 theorem boots_rom {H : Hw} (hr : RomFile.Reads H.E) (hs : H.E.status = H.cpu.status) (h7 : H.cpu.status.toUInt32 &&& 7 = 7)
@@ -256,6 +318,6 @@ theorem boots_rom {H : Hw} (hr : RomFile.Reads H.E) (hs : H.E.status = H.cpu.sta
     (cr3 cr4 : UInt32) (efer : UInt64) :
     WReaches H (fun w => InKernel H (.low s cr3 cr4 efer) s.mem w ∨ Halted H (.low s cr3 cr4 efer) s.mem w)
       (.low s cr3 cr4 efer) :=
-  boots (RomFile.env_snp hr hs h7) h7 h0 hc cr3 cr4 efer
+  boots (RomFile.env_snp hr hs h7) (RomFile.rom_is hr) h7 h0 hc cr3 cr4 efer
 
 end Snpfw.Proofs.Boots

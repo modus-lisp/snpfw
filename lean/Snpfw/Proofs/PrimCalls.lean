@@ -81,7 +81,8 @@ theorem prim_run_to {E : Env} {a : A} (h : StackOk (a.reg 4)) {p : Nat} (hp : a.
   unfold primCheckTo at hc
   split at hc
   · rename_i r hr
-    obtain ⟨s, hs, a', st, g, sm⟩ := srun_sound (C := { primCtx with stops := stops }) ⟨(prim_ctx h).stk, (prim_ctx h).rom, (prim_ctx h).status, (prim_ctx h).base0⟩ 100 _ a r r0 hr
+    obtain ⟨s, hs, a', stp, g, sm⟩ := srun_sound (C := { primCtx with stops := stops }) ⟨(prim_ctx h).stk, (prim_ctx h).rom, (prim_ctx h).status, (prim_ctx h).base0⟩ 100 _ a r r0 hr
+    have st := stp.steps
     refine ⟨s, a', st, fun x hx => sm x fun o ho e => ?_, g, List.all_eq_true.mp hc s hs⟩
     have e : x = a.reg 4 + o := e
     obtain ⟨-, h2, h3⟩ := primOff_nat h ho

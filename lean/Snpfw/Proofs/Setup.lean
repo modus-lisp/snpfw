@@ -136,7 +136,8 @@ theorem setup_ok {a : A} (hp : a.rip = codeBase + UInt64.ofNat Handlers.fw_snp_e
        (Snp E a ∧ a'.rip = hltA ∧ ∃ l r, (r = 0xF100 ∨ r = 0x1F100) ∧ l <+: snpLog ∧ a'.log = a.log ++ l ++ msrReq r)) := by
   have r0 := setup_rep (E := E) hp
   obtain ⟨r, hr, hc⟩ := ends_of setup_check
-  · obtain ⟨s, hs, a', st, g, sm⟩ := srun_sound setup_ctx _ _ _ r r0 hr
+  · obtain ⟨s, hs, a', stp, g, sm⟩ := srun_sound setup_ctx _ _ _ r r0 hr
+    have st := stp.steps
     have hs := hc s hs
     rw [neverN_false g, Bool.false_or, Bool.or_eq_true] at hs
     have cells : ∀ {x t}, find s.cells x = some t → a'.cell x = t.ev (setupVal E a) := fun {x t} h => by

@@ -141,14 +141,15 @@ structure Back (m m' : A) (i : Bool) (w len : Nat) (h : UInt64) : Prop where
 theorem vc_of_check {E : Env} {m : A} {l : List (T × T)} (ok : (vcCtx l).Ok (vcVal E m 0x7B))
     (hp : (m.cell 0x1000 >>> 32) &&& 0xFFFFF ≠ 0) {i : Bool} {w len : Nat} (hw : w = 1 ∨ w = 2 ∨ w = 4)
     (hc : vcCheck l i w len = true) :
-    ∃ m1 m2, deliver E m 29 (some 0x7B) = some m1 ∧ Steps E m1 m2 ∧ Same m m2 ∧
+    ∃ m1 m2, deliver E m 29 (some 0x7B) = some m1 ∧ StepsP E (fun x => Same m x ∧ Live x) m1 m2 ∧ Same m m2 ∧
       m2.log = m.log ++ portReq i w (m.reg 2) (m.reg 0) ∧
       ((Served E m i ∧ Back m m2 i w len (E.any (m.n + 5))) ∨ (¬ Served E m i ∧ Held E false m2)) := by
   obtain ⟨m1, e1, s1, g1⟩ := vc_rep (t := .c 0x7B) rfl ok
   unfold vcCheck at hc
   split at hc
   · rename_i r hr
-    obtain ⟨s, hs, m2, st, g, sm⟩ := srun_sound ok 200 (vcStart (.c 0x7B)) m1 r g1 hr
+    obtain ⟨s, hs, m2, stp, g, sm⟩ := srun_sound ok 200 (vcStart (.c 0x7B)) m1 r g1 hr
+    have st : StepsP E (fun x => Same m x ∧ Live x) m1 m2 := stp.mono fun x hx => ⟨s1.trans (same_of_sameC hx.1), hx.2⟩
     have hs := List.all_eq_true.mp hc s hs
     have same : Same m m2 := s1.trans (same_of_sameC sm)
     have hlog : s.log = vcLog i w → m2.log = m.log ++ portReq i w (m.reg 2) (m.reg 0) := fun e => by
@@ -208,7 +209,7 @@ theorem vc_of_check {E : Env} {m : A} {l : List (T × T)} (ok : (vcCtx l).Ok (vc
 /-- **The program's own #VC.** -/
 theorem vc_port {E : Env} {m : A} (hp : (m.cell 0x1000 >>> 32) &&& 0xFFFFF ≠ 0) (h0 : inRom m.rip) (h1 : inRom (m.rip + 1))
     {i : Bool} {w len : Nat} (h : portOf (E.rom m.rip).toUInt64 (E.rom (m.rip + 1)).toUInt64 = some (i, w, len)) :
-    ∃ m1 m2, deliver E m 29 (some 0x7B) = some m1 ∧ Steps E m1 m2 ∧ Same m m2 ∧
+    ∃ m1 m2, deliver E m 29 (some 0x7B) = some m1 ∧ StepsP E (fun x => Same m x ∧ Live x) m1 m2 ∧ Same m m2 ∧
       m2.log = m.log ++ portReq i w (m.reg 2) (m.reg 0) ∧
       ((Served E m i ∧ Back m m2 i w len (E.any (m.n + 5))) ∨ (¬ Served E m i ∧ Held E false m2)) := by
   generalize hb0 : (E.rom m.rip).toUInt64 = b0 at h
@@ -245,7 +246,7 @@ theorem vc_check_else : vcCheckElse = true := by decide +kernel
 /-- **Any other #VC** with an error code, at a port instruction or not, ends in the handlers. -/
 theorem vc_else {E : Env} {m : A} (hp : (m.cell 0x1000 >>> 32) &&& 0xFFFFF ≠ 0) (h0 : inRom m.rip) (h1 : inRom (m.rip + 1))
     {err : UInt64} (h : err ≠ 0x7B ∨ portOf (E.rom m.rip).toUInt64 (E.rom (m.rip + 1)).toUInt64 = none) :
-    ∃ m1 m2, deliver E m 29 (some err) = some m1 ∧ Steps E m1 m2 ∧ Same m m2 ∧ Held E false m2 := by
+    ∃ m1 m2, deliver E m 29 (some err) = some m1 ∧ StepsP E (fun x => Same m x ∧ Live x) m1 m2 ∧ Same m m2 ∧ Held E false m2 := by
   have ok : (vcCtx [(vRip, vB0), (.bin .add vRip (.c 1), vB1)]).Ok (vcVal E m err) := vc_ctx fun p hp => by
     rcases List.mem_cons.mp hp with rfl | hp
     · exact ⟨h0, rfl⟩
@@ -255,7 +256,8 @@ theorem vc_else {E : Env} {m : A} (hp : (m.cell 0x1000 >>> 32) &&& 0xFFFFF ≠ 0
   unfold vcCheckElse at hc
   split at hc
   · rename_i r hr
-    obtain ⟨s, hs, m2, st, g, sm⟩ := srun_sound ok 200 (vcStart vErr) m1 r g1 hr
+    obtain ⟨s, hs, m2, stp, g, sm⟩ := srun_sound ok 200 (vcStart vErr) m1 r g1 hr
+    have st : StepsP E (fun x => Same m x ∧ Live x) m1 m2 := stp.mono fun x hx => ⟨s1.trans (same_of_sameC hx.1), hx.2⟩
     have hs := List.all_eq_true.mp hc s hs
     have same : Same m m2 := s1.trans (same_of_sameC sm)
     refine ⟨m1, m2, e1, st, same, ?_⟩
