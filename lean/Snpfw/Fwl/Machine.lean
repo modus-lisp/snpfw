@@ -18,7 +18,7 @@ proves that this machine does what the CPU's, with one memory (`Fwl/OneMem.lean`
 image's bytes are at `b` and stay there (for the ROM, proved: `Proofs/RomKept.lean`), and a primitive without a routine in the image (`vmgexit_msr`, `pvalidate`:
 `rom/handlers.S`, called by `validate_pages`) behaves as `MExec.callSym` says, which is
 `Machine.lean`'s `Prim.vmgexitMsr` and `Prim.pvalidate` (proved of their bytes, on another machine:
-`Proofs/PrimCalls.lean`).  The other primitives, the hand-over
+`Proofs/PrimCalls.lean`; `Fwl/Whole.lean`'s CPU runs those bytes).  The other primitives, the hand-over
 and the stop are the image's own routines (`Fwl/Prims.lean`, `Fwl/Stop.lean`,
 `Proofs/RomMachine.lean`); the stop ends at a `hlt`, from which there is no step.
 -/

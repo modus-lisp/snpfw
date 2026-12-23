@@ -410,6 +410,7 @@ def RomKept (mem0 : Nat → UInt8) : W → Prop
   | .high _ a => ∀ x : UInt64, RomB x → byteOf a.cell x = mem0 x.toNat
   | .prog c => ∀ x : UInt64, RomB x → c.st.mem x = mem0 x.toNat
   | .vc _ _ a => ∀ x : UInt64, RomB x → byteOf a.cell x = mem0 x.toNat
+  | .call _ _ _ a => ∀ x : UInt64, RomB x → byteOf a.cell x = mem0 x.toNat
   | .off => True
 
 /-- The cell a byte of the ROM is in is the ROM's. -/
@@ -427,38 +428,42 @@ theorem byteOf_ck {a a' : Asm.A} (h : CK a a') {x : UInt64} (hx : RomB x) : byte
 
 /-- **Before the program**, in 16-, 32- and 64-bit mode, from reset: the ROM's bytes are as they were. -/
 theorem kept_before {H : Hw} {s0 : Start.S} {c3 c4 : UInt32} {ef : UInt64} {w : W} (r : Run H (.low s0 c3 c4 ef) w)
-    (hp : ∀ c, w ≠ .prog c) (hv : ∀ c a0 a, w ≠ .vc c a0 a) : RomKept s0.mem w := by
-  revert hp hv
+    (hp : ∀ c, w ≠ .prog c) (hv : ∀ c a0 a, w ≠ .vc c a0 a) (hc : ∀ s c a0 a, w ≠ .call s c a0 a) : RomKept s0.mem w := by
+  revert hp hv hc
   induction r with
-  | refl => intro _ _ x _ _; rfl
+  | refl => intro _ _ _ x _ _; rfl
   | step _ st ih =>
-    intro hp hv
+    intro hp hv hc
     cases st with
     | start e =>
       intro x h1 h2
-      rw [step_keeps e h1]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x h1 h2
+      rw [step_keeps e h1]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ _ _ h => nomatch h) x h1 h2
     | @code32 _ s' _ _ _ _ _ st w32 =>
       intro x h1 h2
       have e : s'.mem x = _ := congrFun (congrArg S32.mem w32.m32) x
-      rw [e, step32_keeps st h1]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x h1 h2
+      rw [e, step32_keeps st h1]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ _ _ h => nomatch h) x h1 h2
     | event32 e _ hd =>
       intro x h1 h2
-      rw [deliver_keeps hd h1]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x h1 h2
+      rw [deliver_keeps hd h1]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ _ _ h => nomatch h) x h1 h2
     | far _ _ _ _ _ _ fa =>
       intro x hx
-      rw [fa.mem x hx.2]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x.toNat hx.1 hx.2
+      rw [fa.mem x hx.2]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ _ _ h => nomatch h) x.toNat hx.1 hx.2
     | asm e =>
       intro x hx
-      rw [byteOf_ck (stepA_ck e) hx]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x hx
+      rw [byteOf_ck (stepA_ck e) hx]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ _ _ h => nomatch h) x hx
     | event64 _ _ _ _ _ hd =>
       intro x hx
-      rw [byteOf_ck (deliver_ck hd) hx]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) x hx
+      rw [byteOf_ck (deliver_ck hd) hx]; exact ih (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ _ _ h => nomatch h) x hx
     | enter => exact absurd rfl (hp _)
     | prog => exact absurd rfl (hp _)
     | pevent => exact absurd rfl (hv _ _ _)
     | vcAsm => exact absurd rfl (hv _ _ _)
     | vcEvent => exact absurd rfl (hv _ _ _)
     | resume => exact absurd rfl (hp _)
+    | pcall => exact absurd rfl (hc _ _ _ _)
+    | callAsm => exact absurd rfl (hc _ _ _ _)
+    | callEvent => exact absurd rfl (hc _ _ _ _)
+    | ret => exact absurd rfl (hp _)
     | off => trivial
 
 end Snpfw.Proofs.RomKept

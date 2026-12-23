@@ -34,6 +34,11 @@ inductive Runs (img : List Piece) (b : Nat) : MX → MX → Prop where
   | refl {m} : Runs img b m m
   | step {m m1 m'} : MStep img b m m1 → Runs img b m1 m' → Runs img b m m'
 
+theorem Runs.snoc {img : List Piece} {b : Nat} {m m1 m' : MX} (h : Runs img b m m1) (s : MStep img b m1 m') : Runs img b m m' := by
+  induction h with
+  | refl => exact .step s .refl
+  | step h1 _ ih => exact .step h1 (ih s)
+
 /-- A CPU that runs, or one an event has stopped, with the firmware's state at that moment. -/
 inductive IState where
   | run (m : MX)

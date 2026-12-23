@@ -30,8 +30,8 @@ shares with the host), and it never reads the secrets page.
 
 It says what can happen, not that every boot succeeds. A host can always stop a guest. That an undisturbed boot gets there is
 `boots_rom` (`lean/Snpfw/Proofs/Boots.lean`): if the host injects no event and does not stop the CPU, whatever it answers, every
-run reaches that kernel's first instruction, or stops for good at one of the firmware's three refusals (no C-bit in the CPUID
-page, the GHCB set-up refused, or a check failed, said on COM1). So the CPU never gets stuck anywhere else. It does not say that an
+run reaches that kernel's first instruction, or stops for good at one of the firmware's four refusals (no C-bit in the CPUID
+page, the GHCB set-up refused, a port access not done, or a check failed, said on COM1). So the CPU never gets stuck anywhere else. It does not say that an
 honest host's answers lead to the kernel rather than a refusal: that is tested, not proved.
 
 ## What you have to trust
@@ -39,16 +39,14 @@ honest host's answers lead to the kernel rather than a refusal: that is tested, 
 - **Lean**: its proof checker, with Lean's three standard axioms and no others; and its compiler and runtime, which run `fwlc` to
   write the proved list of bytes to a file.
 - **The CPU**: that it behaves as the models here say. There are four, for 16/32-bit start-up, `fw_reset32`, the 64-bit handlers and
-  the compiled program, and rules that join them. Each file lists its assumptions, and `docs/proofs.md` collects them. Three of
+  the compiled program, and rules that join them. Each file lists its assumptions, and `docs/proofs.md` collects them. Two of
   them in particular:
-  - Exceptions while the compiled program runs, and its calls of the two hand-written primitives (PVALIDATE, VMGEXIT), do what
-    the program's model says. The handlers' and primitives' bytes are proved to do that on the 64-bit model (`event_ok`,
-    `call_vmgexit`, `call_pvalidate`), but the join of those proofs to the program's model is assumed, not proved inside
-    `whole`. From reset through the 64-bit set-up, exceptions are in the proof.
   - The CPUID page, which the host fills and the launch does not measure, gives the C-bit's place truthfully: the PSP checks
     that leaf. A wrong one should only make the guest fault.
   - Pages become validated only by the guest's PVALIDATE. The host can take a page back at any time; the guest then faults
     on it, which is a stop, not a leak.
+  From reset to the kernel, exceptions run the handlers' own bytes in the proof, and so do the program's port I/O and its calls
+  of the two hand-written primitives (PVALIDATE, VMGEXIT).
 - **The statements**: what "match the hashes" and "a correct zero page" mean (`lean/Snpfw/Spec/`).
 - The compiled program runs on one memory, as the CPU does: that its data accesses never land in its own stack, which the
   compiler's model keeps apart, is proved (`lean/Snpfw/Proofs/OneMemory.lean`). So is that nothing writes the ROM's pages,

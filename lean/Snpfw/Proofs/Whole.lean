@@ -628,12 +628,10 @@ of the run since `c0` is of this run's own entry, not of some state chosen to su
 def EnteredAt (H : Hw) (w0 : W) (c0 : RX) : Prop :=
   ∃ cr3 a, Run H w0 (.high cr3 a) ∧ a.rip = Asm.fwEntry ∧ Enter H.cpos cr3 a c0
 
-/-- The program is at `c`, in the ROM, on a run from its entry that has handed nothing over.  When it is at a call of a
-primitive of `rom/handlers.S`, RSP is in the stack with the room that `call_vmgexit` and `call_pvalidate` need; and the
-stack's words are private memory, so what a pop or a `ret` reads is what was pushed (`Priv`). -/
+/-- The program is at `c`, in the ROM, on a run from its entry that has handed nothing over; and the stack's words are
+private memory, so what a pop or a `ret` reads is what was pushed (`Priv`). -/
 def InProg (H : Hw) (w0 : W) (mem0 : Nat → UInt8) (c : RX) : Prop :=
   romBase ≤ c.rip ∧ c.rip < romBase + prog.length ∧
-    (∀ n len, decode c.rip (prog.drop (c.rip - romBase)) = some (.callSym n, len) → Room 1 (c.reg 4)) ∧
     (∀ a, InStk a → Priv c.st a) ∧ ∃ c0, EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ Within c0.st c.st
 
 /-- The CPU is in the ROM, or stopped, and has handed nothing over. -/
@@ -645,6 +643,10 @@ def InRom (H : Hw) (w0 : W) (mem0 : Nat → UInt8) : W → Prop
   -- is at one of their instructions, or back in the program with its port instruction done
   | .vc c a0 a => InProg H w0 mem0 c ∧ View c a0 ∧ Asm.Same a0 a ∧
       ((∃ i k, Asm.fetch a.rip = some (i, k)) ∨ RStep prog romBase c (back romBase prog c a))
+  -- in a primitive the program calls: nothing but the stack below RSP and the handlers' page has changed since; and the CPU
+  -- is at one of their instructions, or back in the program with the call done
+  | .call s c a0 a => InProg H w0 mem0 c ∧ View c a0 ∧ Asm.KeptC a0 a ∧
+      ((∃ i k, Asm.fetch a.rip = some (i, k)) ∨ RStep prog romBase c (callBack s c a))
   -- stopped for good: the host may stop the CPU at any moment, after the hand-over too, so this says nothing
   | .off => True
 
@@ -652,10 +654,14 @@ def InRom (H : Hw) (w0 : W) (mem0 : Nat → UInt8) : W → Prop
 def InKernel (H : Hw) (w0 : W) (mem0 : Nat → UInt8) (w : W) : Prop :=
   ∃ c0 c, w = .prog c ∧ EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ REntered c0.st c
 
-/-- Where the program is, on a run from its entry: at the first instruction of the kernel, or in the ROM at an instruction. -/
+/-- Where the program is, on a run from its entry: at the first instruction of the kernel, or in the ROM at an instruction; at
+a call of a primitive of `rom/handlers.S`, with RSP in the stack and room below it, and with the arguments the two take. -/
 theorem prog_at {H : Hw} {w0 : W} {mem0 : Nat → UInt8} {c0 c : RX} (he : EnteredAt H w0 c0) (h : Entry mem0 c0) (i : RRuns c0 c) :
     (REntered c0.st c ∧ c.rip < romBase) ∨
-    ((∃ mi len, decode c.rip (prog.drop (c.rip - romBase)) = some (mi, len)) ∧ InProg H w0 mem0 c) := by
+    ((∃ mi len, decode c.rip (prog.drop (c.rip - romBase)) = some (mi, len)) ∧
+      (∀ s len, decode c.rip (prog.drop (c.rip - romBase)) = some (.callSym s, len) →
+        Room 1 (c.reg 4) ∧ (s = "fw_prim_vmgexit_msr" ∨ s = "fw_prim_pvalidate" ∧ c.reg 6 = 0 ∧ c.reg 2 = 1)) ∧
+      InProg H w0 mem0 c) := by
   have hb : romBase + (image RomCode.romCode).length < 2 ^ 64 := by
     have := prog_fits
     unfold prog at this; omega
@@ -676,7 +682,7 @@ theorem prog_at {H : Hw} {w0 : W} {mem0 : Nat → UInt8} {c0 c : RX} (he : Enter
   · obtain ⟨⟨h1, h2⟩, hd, h3⟩ := hin p rfl
     have h2 : p.rip < romBase + prog.length := by unfold prog; exact h2
     obtain ⟨M, rfl, -⟩ := hsim
-    exact .inr ⟨hd, h1, h2, h3, hpriv, c0, he, i, h, hw⟩
+    exact .inr ⟨hd, h3, h1, h2, hpriv, c0, he, i, h, hw⟩
 
 /-- The page tables' first entry still has its C-bit, in the handlers' machine's terms. -/
 theorem view_cbit {mem0 : Nat → UInt8} {c0 c : RX} (h : Entry mem0 c0) (i : RRuns c0 c) {a0 : Asm.A} (V : View c a0) :
@@ -700,13 +706,15 @@ theorem whole {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H
   have key : w = .off ∨ (∃ s' c3 c4 ef, w = .low s' c3 c4 ef ∧ Low H s cr3 cr4 efer s' c3 c4 ef) ∨
       (∃ c3 a, w = .high c3 a ∧ High H.E s.mem c3 a) ∨
       (∃ c0 c, w = .prog c ∧ EnteredAt H (.low s cr3 cr4 efer) c0 ∧ Entry s.mem c0 ∧ RRuns c0 c) ∨
-      ∃ c0 c a0 a, w = .vc c a0 a ∧ EnteredAt H (.low s cr3 cr4 efer) c0 ∧ Entry s.mem c0 ∧ RRuns c0 c ∧
-        InProg H (.low s cr3 cr4 efer) s.mem c ∧ View c a0 ∧ VcInv H.E c a0 a := by
+      (∃ c0 c a0 a, w = .vc c a0 a ∧ EnteredAt H (.low s cr3 cr4 efer) c0 ∧ Entry s.mem c0 ∧ RRuns c0 c ∧
+        InProg H (.low s cr3 cr4 efer) s.mem c ∧ View c a0 ∧ VcInv H.E c a0 a) ∨
+      ∃ n c0 c a0 a, w = .call n c a0 a ∧ EnteredAt H (.low s cr3 cr4 efer) c0 ∧ Entry s.mem c0 ∧ RRuns c0 c ∧
+        InProg H (.low s cr3 cr4 efer) s.mem c ∧ Room 1 (c.reg 4) ∧ View c a0 ∧ CallInv H.E n c a0 a := by
     induction r with
     | refl => exact .inr (.inl ⟨_, _, _, _, rfl, .start (k := 0) (by decide) rfl⟩)
     | step r' st ih =>
       rcases ih with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, he, h, i⟩ |
-        ⟨m0, m, a0, a, rfl, he, h, i, hin, V, I⟩
+        ⟨m0, m, a0, a, rfl, he, h, i, hin, V, I⟩ | ⟨n, m0, m, a0, a, rfl, he, h, i, hin, rm, V, I⟩
       · cases st; exact .inl rfl
       · rcases low_step h0 h7 h st with rfl | ⟨_, _, _, _, rfl, h⟩ | ⟨_, _, rfl, h⟩
         · exact .inl rfl
@@ -721,31 +729,50 @@ theorem whole {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H
         | off => exact .inl rfl
         | prog _ e => exact .inr (.inr (.inr (.inl ⟨m0, _, rfl, he, h, .step i e⟩)))
         | @pevent _ a0 a1 v err hv h1 h2 V hd =>
-          rcases prog_at he h i with ⟨-, h3⟩ | ⟨hdec, hin⟩
+          rcases prog_at he h i with ⟨-, h3⟩ | ⟨hdec, -, hin⟩
           · omega
-          · exact .inr (.inr (.inr (.inr ⟨m0, m, a0, a1, rfl, he, h, i, hin, V,
-              VcInv.start ok hrom V (view_cbit h i V) h1 h2 hdec hv hd⟩)))
+          · exact .inr (.inr (.inr (.inr (.inl ⟨m0, m, a0, a1, rfl, he, h, i, hin, V,
+              VcInv.start ok hrom V (view_cbit h i V) h1 h2 hdec hv hd⟩))))
+        | @pcall _ a0 a1 n _ _ h1 hd V hl hx =>
+          rcases prog_at he h i with ⟨-, h3⟩ | ⟨-, hc, hin⟩
+          · omega
+          · exact .inr (.inr (.inr (.inr (.inr ⟨n, m0, m, a0, a1, rfl, he, h, i, hin, (hc _ _ hd).1, V,
+              CallInv.start ok V (view_cbit h i V) h1 hin.2.1 hd (hc _ _ hd) hl hx⟩))))
       · cases st with
         | off => exact .inl rfl
-        | vcAsm e => exact .inr (.inr (.inr (.inr ⟨m0, m, a0, _, rfl, he, h, i, hin, V, I.asm e⟩)))
+        | vcAsm e => exact .inr (.inr (.inr (.inr (.inl ⟨m0, m, a0, _, rfl, he, h, i, hin, V, I.asm (fun _ _ => Asm.Same.trans) e⟩))))
         | vcEvent v err hv hf hd =>
-          exact .inr (.inr (.inr (.inr ⟨m0, m, a0, _, rfl, he, h, i, hin, V, I.event ok (view_cbit h i V) hf hv hd⟩)))
-        | resume hf => exact .inr (.inr (.inr (.inl ⟨m0, _, rfl, he, h, .step i (I.resume hf)⟩)))
+          exact .inr (.inr (.inr (.inr (.inl ⟨m0, m, a0, _, rfl, he, h, i, hin, V, I.event (vcE_ok ok m a0) (fun _ _ => Asm.Same.trans)
+            (fun x hx => by rw [hx 0x1000 (by decide)]; exact view_cbit h i V) hf hv hd⟩))))
+        | resume hf => exact .inr (.inr (.inr (.inl ⟨m0, _, rfl, he, h, .step i (I.out hf)⟩)))
+      · cases st with
+        | off => exact .inl rfl
+        | callAsm e => exact .inr (.inr (.inr (.inr (.inr ⟨n, m0, m, a0, _, rfl, he, h, i, hin, rm, V, I.asm (fun _ _ => keptC_same) e⟩))))
+        | callEvent v err hv hf hd =>
+          exact .inr (.inr (.inr (.inr (.inr ⟨n, m0, m, a0, _, rfl, he, h, i, hin, rm, V, I.event (callE_ok ok n m a0) (fun _ _ => keptC_same)
+            (fun x hx => by rw [keptC_pml4 hx]; exact view_cbit h i V) hf hv hd⟩))))
+        | ret hf => exact .inr (.inr (.inr (.inl ⟨m0, _, rfl, he, h, .step i (I.out hf)⟩)))
   -- the ROM's bytes
   have rom_mem : ∀ {m0 m : RX}, Entry s.mem m0 → RRuns m0 m → ∀ x : UInt64, RomKept.RomB x → m.st.mem x = s.mem x.toNat :=
     fun h i x hx => by
       rw [RomKept.prog_rom ⟨h.rip.trans entry_at.symm, h.shared⟩ i hx]
       exact h.mem x (.inr ⟨by omega, hx.2⟩)
   have kept : RomKept.RomKept s.mem w := by
-    rcases key with rfl | ⟨s', c3, c4, ef, rfl, -⟩ | ⟨c3, a, rfl, -⟩ | ⟨m0, m, rfl, -, h, i⟩ | ⟨m0, m, a0, a, rfl, -, h, i, -, V, I⟩
+    rcases key with rfl | ⟨s', c3, c4, ef, rfl, -⟩ | ⟨c3, a, rfl, -⟩ | ⟨m0, m, rfl, -, h, i⟩ | ⟨m0, m, a0, a, rfl, -, h, i, -, V, I⟩ |
+      ⟨n, m0, m, a0, a, rfl, -, h, i, -, rm, V, I⟩
     · trivial
-    · exact RomKept.kept_before r (fun _ h => nomatch h) (fun _ _ _ h => nomatch h)
-    · exact RomKept.kept_before r (fun _ h => nomatch h) (fun _ _ _ h => nomatch h)
+    · exact RomKept.kept_before r (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ _ _ h => nomatch h)
+    · exact RomKept.kept_before r (fun _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ _ _ h => nomatch h)
     · exact rom_mem h i
     · intro x hx
-      rw [same_byte I.same (by unfold HandlerByte; omega), V.mem x hx.2]; exact rom_mem h i x hx
+      rw [same_byte I.kept (by unfold HandlerByte; omega), V.mem x hx.2]; exact rom_mem h i x hx
+    · intro x hx
+      obtain ⟨r1, r2, r3⟩ := rm
+      rw [keptC_byte I.kept (by rw [V.reg 4 (by decide)]; omega) (by omega) (.inl (by rw [V.reg 4 (by decide)]; omega)), V.mem x hx.2]
+      exact rom_mem h i x hx
   refine ⟨?_, kept⟩
-  rcases key with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, he, h, i⟩ | ⟨m0, m, a0, a, rfl, -, -, -, hin, V, I⟩
+  rcases key with rfl | ⟨s', c3, c4, ef, rfl, h⟩ | ⟨c3, a, rfl, h⟩ | ⟨m0, m, rfl, he, h, i⟩ | ⟨m0, m, a0, a, rfl, -, -, -, hin, V, I⟩ |
+    ⟨n, m0, m, a0, a, rfl, -, -, -, hin, -, V, I⟩
   · exact .inr trivial
   · refine .inr ?_
     show romBase ≤ _ ∧ _
@@ -771,10 +798,11 @@ theorem whole {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H
     cases h with
     | on j st => exact on_code j.rip st
     | gone g => exact .inr (g a (.refl _)).2.1
-  · rcases prog_at he h i with ⟨hk, -⟩ | ⟨-, hin⟩
+  · rcases prog_at he h i with ⟨hk, -⟩ | ⟨-, -, hin⟩
     · exact .inl ⟨m0, m, rfl, he, i, h, hk⟩
     · exact .inr hin
-  · exact .inr ⟨hin, V, I.same, I.code⟩
+  · exact .inr ⟨hin, V, I.kept, I.code⟩
+  · exact .inr ⟨hin, V, I.kept, I.code⟩
 
 /-! ## The joins do happen -/
 

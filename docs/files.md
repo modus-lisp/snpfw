@@ -33,6 +33,8 @@ rom/handlers.S           the 64-bit exception handlers, the GHCB's two protocols
 lean/Snpfw/Fwl/Asm.lean  the 64-bit machine those bytes run on: decoder, instructions, exception delivery
 lean/Snpfw/Proofs/EventStep.lean  an event at any instruction: the port access, or the handlers for ever
 lean/Snpfw/Proofs/PrimCalls.lean  the two primitives' calls are the model's
+lean/Snpfw/Proofs/VcJoin.lean  in the whole CPU: an event or such a call in the program runs those bytes, and comes back one step on or never
+lean/Snpfw/Proofs/CallSym.lean  the only bytes read as a call of a primitive
 lean/Snpfw/Proofs/Setup.lean  fw_snp_entry does what it says, or the host refused and the guest ends
 lean/Snpfw/Fwl/OneMem.lean  the compiled program's machine with one memory, the stack in it (the CPU's)
 lean/Snpfw/Proofs/OneMemory.lean  it does what Fwl/Machine.lean's, with the stack apart, does (one_memory)
@@ -40,7 +42,7 @@ lean/Snpfw/Proofs/OneReach.lean  and gets where it does: every run from fw_entry
 lean/Snpfw/Proofs/RomKept.lean  no store of any of the four machines reaches the ROM's pages (RomKept)
 lean/Snpfw/Fwl/Whole.lean  the whole CPU, from the reset vector on: the four machines as one, with events
 lean/Snpfw/Proofs/Whole.lean  whole: whatever the host injects, in the ROM or in a verified kernel
-lean/Snpfw/Proofs/Boots.lean  boots: left alone, every run reaches a verified kernel or one of three refusals
+lean/Snpfw/Proofs/Boots.lean  boots: left alone, every run reaches a verified kernel or one of four refusals
 test/handlers.sh         those bytes are what it assembles to, the ROM has them, objdump reads them as Lean does
 rom/snp-entry-test.sh    KVM: the exception handlers; fw_reset32's SNP path on CPUID pages (tables, or hlt)
 rom/snp-launch-test.sh   a real SNP launch of the ROM (a dry run without /dev/sev); docs/snp.md

@@ -8,15 +8,17 @@ import Snpfw.Proofs.OneReach
 the ROM, or stopped, having handed nothing over.  It does not say the kernel is reached, and with events it need not be:
 the host can always stop the CPU.  Here, the runs in which it does neither (`Calm`: no event, no stop, each step one of
 the four machines' or a join): every such run from the CPU's reset state, under SEV-SNP, reaches the first instruction
-of a kernel entered as `Entered` says, or one of the three places where the firmware stops for good (`Halted`), each a
+of a kernel entered as `Entered` says, or one of the four places where the firmware stops for good (`Halted`), each a
 refusal it can tell apart:
 
 * in `fw_reset32`, at its `hlt`, when the launch's CPUID page gives no C-bit;
 * in the handlers, halted, when the host refuses the GHCB set-up;
+* in the handlers, halted, when the host does not do the access of a port instruction in the program;
 * in the program, at the `hlt` of `fw_prim_fail`, having written why to COM1 (`rom_boot`'s stop).
 
 `boots`, from `start_ok` (the start), `entry_full` (`fw_reset32`, which under SEV-SNP runs no CPUID: `Reaches32`),
-`setup_ok` (the 64-bit set-up) and `rom_entry_one` (the program on the CPU's one memory), with the joins between them.
+`setup_ok` (the 64-bit set-up), `rom_entry_one` (the program on the CPU's one memory), and `vc_event` and `call_ok` (its port
+instructions and its calls of the primitives, through the handlers' bytes), with the joins between them.
 -/
 
 namespace Snpfw.Proofs.Boots
@@ -39,12 +41,16 @@ inductive Calm (H : Hw) : W → W → Prop where
       Start.desc s.gdtr sel = some (d, true) → Far n s a → Calm H (.low s cr3 cr4 efer) (.high cr3 a)
   | asm {cr3 a a'} : Asm.stepA H.E a = some a' → Calm H (.high cr3 a) (.high cr3 a')
   | enter {cr3 a c} : a.rip = Asm.fwEntry → Enter H.cpos cr3 a c → Calm H (.high cr3 a) (.prog c)
-  | prog {c c'} : portAt (prog.drop (c.rip - romBase)) = none → RStep prog romBase c c' → Calm H (.prog c) (.prog c')
+  | prog {c c'} : Own c → RStep prog romBase c c' → Calm H (.prog c) (.prog c')
   /-- a port instruction: the CPU's own #VC, for port I/O, and the handlers' run, back to the program -/
   | port {c a0 a1 p} : portAt (prog.drop (c.rip - romBase)) = some p → romBase ≤ c.rip → c.rip < romBase + prog.length → View c a0 →
       Asm.deliver (vcE H.E c a0) a0 29 (some 0x7B) = some a1 → Calm H (.prog c) (.vc c a0 a1)
   | vcAsm {c a0 a a'} : Asm.stepA (vcE H.E c a0) a = some a' → Calm H (.vc c a0 a) (.vc c a0 a')
   | resume {c a0 a} : Asm.fetch a.rip = none → Calm H (.vc c a0 a) (.prog (back romBase prog c a))
+  | pcall {c a0 a1 s len t} : romBase ≤ c.rip → decode c.rip (prog.drop (c.rip - romBase)) = some (.callSym s, len) → View c a0 →
+      labelAt s = some t → Asm.execA (callE s H.E c a0) a0 len (.call t) = some a1 → Calm H (.prog c) (.call s c a0 a1)
+  | callAsm {s c a0 a a'} : Asm.stepA (callE s H.E c a0) a = some a' → Calm H (.call s c a0 a) (.call s c a0 a')
+  | ret {s c a0 a} : Asm.fetch a.rip = none → Calm H (.call s c a0 a) (.prog (callBack s c a))
 
 theorem Calm.step {H : Hw} {w w' : W} (h : Calm H w w') : Step H w w' := by
   cases h with
@@ -57,6 +63,9 @@ theorem Calm.step {H : Hw} {w w' : W} (h : Calm H w w') : Step H w w' := by
   | port _ a b V d => exact .pevent 29 _ (by decide) a b V d
   | vcAsm e => exact .vcAsm e
   | resume e => exact .resume e
+  | pcall a d V l e => exact .pcall a d V l e
+  | callAsm e => exact .callAsm e
+  | ret e => exact .ret e
 
 /-- Every run of the CPU left alone from `w` reaches `P`. -/
 inductive WReaches (H : Hw) (P : W → Prop) : W → Prop where
@@ -75,6 +84,8 @@ def Halted (H : Hw) (w0 : W) (mem0 : Nat → UInt8) : W → Prop
   | .vc c a0 a => ∃ c0, EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ (∃ (i : Bool) (w len : Nat),
       portAt (prog.drop (c.rip - romBase)) = some (if i then .inP w else .outP w, len) ∧ ¬ Asm.Served (vcE H.E c a0) a0 i) ∧
       Asm.Gone (vcE H.E c a0) a
+  -- the primitives always return
+  | .call .. => False
   | .off => False
 
 /-! ## The program -/
@@ -103,23 +114,58 @@ theorem prog_reaches {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) 
   | done hc => exact fun _ => .done (hq _ hc)
   | @step c hex _ ih =>
     intro i
+    obtain ⟨c1, mi, len, h0, hd, hx⟩ := hex
+    have h1 := (MStep.inside_of h0 hd).2
     cases hp : portAt (prog.drop (c.rip - romBase)) with
     | none =>
-      obtain ⟨c', st⟩ := hex
-      refine .step ⟨_, .prog hp st⟩ fun w' st' => ?_
-      cases st' with
-      | prog _ e => exact ih _ e (i.step e)
-      | port h => rw [hp] at h; cases h
+      by_cases hs : ∃ s l, decode c.rip (prog.drop (c.rip - romBase)) = some (.callSym s, l)
+      · obtain ⟨s, l, hs⟩ := hs
+        have hc : Room 1 (c.reg 4) ∧ (s = "fw_prim_vmgexit_msr" ∨ s = "fw_prim_pvalidate" ∧ c.reg 6 = 0 ∧ c.reg 2 = 1) := by
+          rcases prog_at ea hE i with ⟨-, h3⟩ | ⟨-, hc, -⟩
+          · omega
+          · exact hc _ _ hs
+        have go := fun {a0 : Asm.A} (V : View c a0) => call_ok ok V (view_cbit hE i V) h0 h1 hs hc
+        obtain ⟨a0, V⟩ := view_of c
+        obtain ⟨t, a1, -, hl, e, -⟩ := go V
+        refine .step ⟨_, .pcall h0 hs V hl e⟩ fun w' st' => ?_
+        cases st' with
+        | prog h => exact absurd hs (h.2 _ _)
+        | port h => rw [hp] at h; cases h
+        | @pcall _ a0 a1 s' l' t' _ hs' V hl' e' =>
+          rw [hs] at hs'; cases hs'
+          obtain ⟨t2, y, a2, hl2, e2, st, -, hf, hr⟩ := go V
+          rw [hl'] at hl2; cases hl2
+          rw [e'] at e2; cases e2
+          clear e'
+          induction st with
+          | refl =>
+            refine .step ⟨_, .ret hf⟩ fun w' st' => ?_
+            cases st' with
+            | callAsm e => simp only [Asm.stepA, hf] at e; cases e
+            | ret _ => exact ih _ hr (i.step hr)
+          | step hl e _ ih' =>
+            refine .step ⟨_, .callAsm e⟩ fun w' st' => ?_
+            cases st' with
+            | callAsm e' => rw [e] at e'; cases e'; exact ih' hf hr
+            | ret hf => obtain ⟨-, _, _, h, -⟩ := hl; rw [hf] at h; cases h
+      · have own : Own c := ⟨hp, fun s l h => hs ⟨s, l, h⟩⟩
+        refine .step ⟨_, .prog own ⟨mi, len, h0, hd, hx⟩⟩ fun w' st' => ?_
+        cases st' with
+        | prog _ e => exact ih _ e (i.step e)
+        | port h => rw [hp] at h; cases h
+        | pcall _ h => exact absurd h (own.2 _ _)
     | some p =>
-      obtain ⟨_, _, _, h0, hd, hx⟩ := hex
-      have h1 := (MStep.inside_of h0 hd).2
+      have hd' : decode c.rip (prog.drop (c.rip - romBase)) = some p := portAt_decode hp _
       -- what the #VC comes to, from any view of the program's state
       have go := fun {a0 : Asm.A} (V : View c a0) => vc_event ok hrom V (view_cbit hE i V) h0 h1 ⟨_, _, hd⟩ (v := 29) (by decide) (some 0x7B)
       obtain ⟨a0, V⟩ := view_of c
       obtain ⟨a1, e, -⟩ := go V
       refine .step ⟨_, .port hp h0 h1 V e⟩ fun w' st' => ?_
       cases st' with
-      | prog h => rw [hp] at h; cases h
+      | prog h => rw [h.1] at hp; cases hp
+      | pcall _ h =>
+        obtain ⟨io, w, l, rfl⟩ := portAt_io hp
+        rw [hd'] at h; cases io <;> cases h
       | @port _ a0 a1 _ _ _ _ V e =>
         obtain ⟨y, e', a2, st, -, g⟩ := go V
         rw [e] at e'; cases e'
@@ -304,7 +350,7 @@ theorem start_reach {H : Hw} {s0 : Start.S} (h0 : Start.Reset s0) {c3 c4 : UInt3
 the launch's CPUID page giving the C-bit's place (`hc`), the ROM holding Lean's bytes (`ok`): every run in which the host
 injects no event and does not stop the CPU, whatever else it answers, reaches the first instruction of a kernel entered
 as `Entered` says (verified kernel, initrd and command line, a correct zero page), or stops for good in one of the
-firmware's three refusals, having handed nothing over. -/
+firmware's four refusals, having handed nothing over. -/
 theorem boots {H : Hw} (ok : H.E.Ok) (hrom : Asm.RomIs H.E prog romBase) (h7 : H.cpu.status.toUInt32 &&& 7 = 7) {s : Start.S} (h0 : Start.Reset s)
     (hc : ∀ M, snpMask s.mem = some M → M.toNat * 4294967296 = 2 ^ H.cpos) (cr3 cr4 : UInt32) (efer : UInt64) :
     WReaches H (fun w => InKernel H (.low s cr3 cr4 efer) s.mem w ∨ Halted H (.low s cr3 cr4 efer) s.mem w)

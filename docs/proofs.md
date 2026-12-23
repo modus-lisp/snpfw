@@ -377,11 +377,11 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
 
   Assumed: the decoder (objdump agrees on every instruction, `test/handlers.sh`) and what each of
   the instructions does; that the CPU delivers an exception as `deliver` says once the IDT and TSS
-  are loaded, and takes a vector above 31 as the #GP of a missing gate; PVALIDATE's answer (`PvalHw`).
+  are loaded, and takes a vector above 31 as the #GP of a missing gate; PVALIDATE's answer (`PvalHw`, `callE`).
   That RSP is in the stack, aligned and with room, when a primitive is called is proved of every call the program makes: the
-  model has no step there otherwise (`Room`, `Fwl/X64.lean`), and `whole` says it of the bytes.  The theorems
+  model has no step there otherwise (`Room`, `Fwl/X64.lean`).  The theorems
   say what one event or one call does; the theorems about the compiled program use `IRuns` and `MExec`, whose rules
-  those are.
+  those are.  `whole` (below) puts the two together: its CPU runs these bytes at every event and call.
 - **The start, `rom/start.S`.** The reset vector, the GDT, the 16-to-32-bit switch and the data segments,
   a stack at 0x9000 and an IDT whose #GP handler makes a faulting RDMSR read 0, then `jmp fw_reset32`.
   Lean's bytes (`Gen/Start.lean`), run on a machine for them (`Fwl/Start.lean`):
@@ -405,15 +405,19 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
   stopped, and has handed nothing over.  Each part runs on its own machine, and the machines are joined by rules: the
   same registers and memory on both sides of the far jump (`Far`) and of `fw_entry` (`Enter`), where what the
   program's machine calls shared is what the CPU's walk over the tables in memory finds no C-bit on.
+  In the compiled program an event, the #VC of each port instruction and each call of `vmgexit_msr` or `pvalidate` leave the
+  program's machine: the CPU runs the bytes of `rom/handlers.S`, on the program's registers, flags and memory, with any further
+  events on the way, and the program goes on from what they left, or never does.  That this is a step the program is proved on
+  is `Proofs/VcJoin.lean`: from `event_ok`, `call_vmgexit` and `call_pvalidate`, and for the events on the way `live_event`.
+  The host's answer to such a request is the next of the stream the program's state carries (`vcE`, `callE`): every answer is the host's to choose,
+  so no run is left out.
   The reset state (`Start.Reset`) has CR0 0x10, as the SNP launch's VMSA gives the boot CPU, or 0x60000010, a power-on
   reset; the start is proved for both.  "Stopped" (`off`) is a step from anywhere, after the hand-over too, and says
   nothing; the model has no kernel to run, so the theorem is about the moments up to its first instruction.
 
   Assumed: each machine, as listed here; those joins; that
   the CPUID page gives the C-bit's true place; that an event while long mode is on and the IDT still the 32-bit
-  one is a shutdown.  And in the compiled program an event or a call of `vmgexit_msr` or `pvalidate` is
-  one step, as proved of the handlers' and primitives' bytes on the 64-bit machine (`event_ok`, `call_vmgexit`,
-  `call_pvalidate`): that join is assumed, those proofs are not used inside `whole`.  The RMP changes only by the
+  one is a shutdown; and PVALIDATE's answer.  The RMP changes only by the
   guest's PVALIDATE: the host taking a page back is not modelled (the guest then faults on it, a stop).  The program runs with one memory, the stack's words in it
   (`Fwl/OneMem.lean`; after a port instruction the bytes the #VC handler writes, its stack and the GHCB page, may be
   anything).  That this machine does what the two-memory one the program is proved on does is proved, not assumed
@@ -425,9 +429,9 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
   what keeps that assumption from being undone by the firmware's own stores.
   It says what can happen, not that the kernel is reached.  `boots` (`Proofs/Boots.lean`; `boots_rom` of the file) does:
   every run of the same CPU in which the host injects no event and does not stop it (`Calm`), whatever it answers, reaches
-  the first instruction of a kernel entered as `Entered` says, or stops for good at one of three refusals (`Halted`):
-  `fw_reset32`'s `hlt` when the CPUID page gives no C-bit, the handlers' halt when the host refuses the GHCB set-up, or the
-  program's stop.  It joins `start_ok`, `entry_full` (whose `Reaches32` now also says that under SEV-SNP no state on the way
+  the first instruction of a kernel entered as `Entered` says, or stops for good at one of four refusals (`Halted`):
+  `fw_reset32`'s `hlt` when the CPUID page gives no C-bit, the handlers' halt when the host refuses the GHCB set-up,
+  their halt when it does not do a port access the program asks for, or the program's stop.  It joins `start_ok`, `entry_full` (whose `Reaches32` now also says that under SEV-SNP no state on the way
   is at a CPUID, which the whole machine has no step for), `setup_ok` and `rom_entry_one` (`Proofs/OneReach.lean`: the
   one-memory machine has a step wherever the two-memory one has, `rexec_of`, so it too gets where `rom_entry_machine` says).
 - **The file.**  `rom` (`Fwl/RomFile.lean`) is a list of 65,536 bytes, and `rom/build.sh` has `fwlc --image` write it out: there is

@@ -62,7 +62,7 @@ def Below (sp : UInt64) (a a' : A) : Prop :=
 
 theorem prim_run_to {E : Env} {a : A} (h : StackOk (a.reg 4)) {p : Nat} (hp : a.rip = codeBase + UInt64.ofNat p) {f : S → Bool}
     {stops : List UInt64} (hc : primCheckTo stops p f = true) :
-    ∃ s a', Steps E a a' ∧ Below (a.reg 4) a a' ∧ Rep (primVal E a) s a' ∧ f s = true := by
+    ∃ s a', StepsP E (fun x => Below (a.reg 4) a x ∧ Live x) a a' ∧ Below (a.reg 4) a a' ∧ Rep (primVal E a) s a' ∧ f s = true := by
   have r0 : Rep (primVal E a) (primStart p) a := by
     refine ⟨hp, rfl, fun r hr => ?_, (bit0_if a.zf).symm, (bit0_if a.cf).symm, fun o t ht => ?_, rfl, (List.append_nil _).symm, rfl, fun _ h => (nomatch h)⟩
     · by_cases h4 : r = 4
@@ -82,8 +82,8 @@ theorem prim_run_to {E : Env} {a : A} (h : StackOk (a.reg 4)) {p : Nat} (hp : a.
   split at hc
   · rename_i r hr
     obtain ⟨s, hs, a', stp, g, sm⟩ := srun_sound (C := { primCtx with stops := stops }) ⟨(prim_ctx h).stk, (prim_ctx h).rom, (prim_ctx h).status, (prim_ctx h).base0⟩ 100 _ a r r0 hr
-    have st := stp.steps
-    refine ⟨s, a', st, fun x hx => sm x fun o ho e => ?_, g, List.all_eq_true.mp hc s hs⟩
+    have below : ∀ {y}, SameC { primCtx with stops := stops } (primVal E a) a y → Below (a.reg 4) a y := fun sm x hx => sm x fun o ho e => ?_
+    · exact ⟨s, a', stp.mono fun y hy => ⟨below hy.1, hy.2⟩, below sm, g, List.all_eq_true.mp hc s hs⟩
     have e : x = a.reg 4 + o := e
     obtain ⟨-, h2, h3⟩ := primOff_nat h ho
     rw [← e] at h2 h3
@@ -94,7 +94,7 @@ theorem prim_run_to {E : Env} {a : A} (h : StackOk (a.reg 4)) {p : Nat} (hp : a.
 
 theorem prim_run {E : Env} {a : A} (h : StackOk (a.reg 4)) {p : Nat} (hp : a.rip = codeBase + UInt64.ofNat p) {f : S → Bool}
     (hc : primCheck p f = true) :
-    ∃ s a', Steps E a a' ∧ Below (a.reg 4) a a' ∧ Rep (primVal E a) s a' ∧ f s = true := prim_run_to h hp hc
+    ∃ s a', StepsP E (fun x => Below (a.reg 4) a x ∧ Live x) a a' ∧ Below (a.reg 4) a a' ∧ Rep (primVal E a) s a' ∧ f s = true := prim_run_to h hp hc
 
 /-- SEV-SNP, as `snp_active` finds it: a C-bit in PML4[0], and SEV_STATUS's bit 2. -/
 def Snp (E : Env) (a : A) : Prop := (a.cell 0x1000 >>> 32) &&& 0xFFFFF ≠ 0 ∧ E.status &&& 4 = 4
@@ -214,7 +214,7 @@ theorem halves' (x : UInt64) : (x &&& 0xFFFFFFFF) ||| ((x >>> (32 : UInt64)) <<<
 /-- **`fw_prim_vmgexit_msr`**: under SEV-SNP one exchange, the request RDI, the answer whatever the host
 gives; else nothing is done and the answer is 0x015. -/
 theorem msr_prim {a : A} (h : StackOk (a.reg 4)) (hp : a.rip = codeBase + UInt64.ofNat Handlers.fw_prim_vmgexit_msr) :
-    ∃ a', Steps E a a' ∧ Ret a a' ∧
+    ∃ a', StepsP E (fun x => Below (a.reg 4) a x ∧ Live x) a a' ∧ Ret a a' ∧
       ((Snp E a ∧ a'.log = a.log ++ [.wrmsr 0xC0010130 (a.reg 7), .vmgexit] ∧ a'.reg 0 = E.any a.n) ∨
        (¬ Snp E a ∧ a'.log = a.log ∧ a'.reg 0 = 0x15)) := by
   obtain ⟨s, a', st, hb, g, hf⟩ := prim_run (E := E) h hp msr_check
@@ -239,7 +239,7 @@ def pvAns (E : Env) (n : Nat) : UInt64 :=
 /-- **`fw_prim_pvalidate`**: under SEV-SNP one PVALIDATE, of RDI, ESI, EDX; else nothing is done, and the answer is 1 for an
 address or a size that is not a 4 KB page's, 0 otherwise. -/
 theorem pv_prim {a : A} (h : StackOk (a.reg 4)) (hp : a.rip = codeBase + UInt64.ofNat Handlers.fw_prim_pvalidate) :
-    ∃ a', Steps E a a' ∧ Ret a a' ∧
+    ∃ a', StepsP E (fun x => Below (a.reg 4) a x ∧ Live x) a a' ∧ Ret a a' ∧
       ((Snp E a ∧ a'.log = a.log ++ [.pvalidate (a.reg 7) (a.reg 6 &&& 0xFFFFFFFF) (a.reg 2 &&& 0xFFFFFFFF)] ∧ a'.reg 0 = pvAns E a.n) ∨
        (¬ Snp E a ∧ a'.log = a.log ∧ a'.reg 0 = if a.reg 7 &&& 0xFFF ≠ 0 ∨ a.reg 6 ≠ 0 then 1 else 0)) := by
   obtain ⟨s, a', st, hb, g, hf⟩ := prim_run (E := E) h hp pv_check
@@ -340,10 +340,30 @@ theorem after_ok {m : MX} {a a' : A} (s : Sees m a) (hs : StackOk (a.reg 4 - 8))
       have : ¬ x = a.reg 4 - 8 := by rintro rfl; omega
       simp only [called, this, ↓reduceIte]
 
+/-- During a call at `a`, and after it, of the memory only the stack below RSP has changed (and, by an event, the handlers' page). -/
+def KeptC (a x : A) : Prop := ∀ y, okCell y = false → (a.reg 4 ≤ y ∨ y < 0x71000) → x.cell y = a.cell y
+
+theorem kept_called {a x : A} {next p : Nat} (hs : StackOk (a.reg 4 - 8)) (h : Below ((called a next p).reg 4) (called a next p) x) : KeptC a x := by
+  intro y _ hy
+  have h4 : (called a next p).reg 4 = a.reg 4 - 8 := by simp [called, A.set]
+  rw [h4] at h
+  obtain ⟨-, h2, h3⟩ := hs
+  rw [UInt64.le_iff_toNat_le] at h2; rw [UInt64.lt_iff_toNat_lt] at h3
+  simp only [UInt64.toNat_sub, UInt64.reduceToNat] at h2 h3
+  have hl := (a.reg 4).toNat_lt
+  have e : (a.reg 4 - 8).toNat = (a.reg 4).toNat - 8 := by
+    simp only [UInt64.toNat_sub, UInt64.reduceToNat]; omega
+  have hne : ¬ y = a.reg 4 - 8 := by
+    rintro rfl
+    rw [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, e] at hy
+    simp only [UInt64.reduceToNat] at hy; omega
+  rw [h y (hy.imp (fun hy => by rw [UInt64.le_iff_toNat_le] at hy; rw [UInt64.lt_iff_toNat_lt, e]; omega) id)]
+  simp only [called, hne, ↓reduceIte]
+
 /-- **A call of `fw_prim_vmgexit_msr`** is a step of the model, its host stream answering as the host does here
 (0x015 without SEV-SNP). -/
 theorem call_vmgexit {m : MX} {a : A} (s : Sees m a) (room : Room 1 (m.reg 4)) (img : List Piece) (b next : Nat) :
-    ∃ a', Steps E (called a next Handlers.fw_prim_vmgexit_msr) a' ∧
+    ∃ a', StepsP E (fun x => KeptC a x ∧ Live x) (called a next Handlers.fw_prim_vmgexit_msr) a' ∧ KeptC a a' ∧
       ((Snp E a ∧ a'.log = a.log ++ [.wrmsr 0xC0010130 (m.reg 7), .vmgexit] ∧ a'.reg 0 = E.any a.n) ∨ (¬ Snp E a ∧ a'.log = a.log ∧ a'.reg 0 = 0x15)) ∧
       (m.st.host m.st.nexit = a'.reg 0 →
         ∃ m', MExec img b next (.callSym "fw_prim_vmgexit_msr") m m' ∧ Sees m' a') := by
@@ -356,7 +376,7 @@ theorem call_vmgexit {m : MX} {a : A} (s : Sees m a) (room : Room 1 (m.reg 4)) (
     simp only [called, this, ↓reduceIte]
   have h7 : (called a next Handlers.fw_prim_vmgexit_msr).reg 7 = m.reg 7 := by rw [← s.reg 7 (by decide)]; simp [called, A.set]
   simp only [Snp, hpml, h7] at c
-  refine ⟨a', st, c, fun hh => ?_⟩
+  refine ⟨a', st.mono fun x hx => ⟨kept_called hs hx.1, hx.2⟩, kept_called hs r.mem, c, fun hh => ?_⟩
   let st' : St := { m.st with nexit := m.st.nexit + 1, trace := m.st.trace ++ [.msr (m.reg 7)] }
   obtain ⟨h1, h2, h3⟩ := after_ok s hs r st'
   exact ⟨_, .callSym (p := .vmgexitMsr) (v := a'.reg 0) rfl rfl room (by rw [← hh]; rfl) h2 (fun _ => rfl) h3, h1⟩
@@ -373,7 +393,7 @@ twice: `ValidatesOnce` again). -/
 theorem call_pvalidate {m : MX} {a : A} (s : Sees m a) (room : Room 1 (m.reg 4)) (img : List Piece) (b next : Nat)
     (hsize : m.reg 6 = 0) (hval : m.reg 2 = 1) (hw : Snp E a → PvalHw E a.n m.st.rmp (m.reg 7))
     (hno : ¬ Snp E a → m.st.rmp (m.reg 7) = false) :
-    ∃ a', Steps E (called a next Handlers.fw_prim_pvalidate) a' ∧
+    ∃ a', StepsP E (fun x => KeptC a x ∧ Live x) (called a next Handlers.fw_prim_pvalidate) a' ∧ KeptC a a' ∧
       ((Snp E a ∧ a'.log = a.log ++ [.pvalidate (m.reg 7) 0 1]) ∨ (¬ Snp E a ∧ a'.log = a.log)) ∧
       ∃ m', MExec img b next (.callSym "fw_prim_pvalidate") m m' ∧ Sees m' a' := by
   have hs : StackOk (a.reg 4 - 8) := by rw [s.reg 4 (by decide)]; exact stack_ok room
@@ -419,7 +439,7 @@ theorem call_pvalidate {m : MX} {a : A} (s : Sees m a) (room : Room 1 (m.reg 4))
       rw [e]; exact ⟨_, rfl⟩
   obtain ⟨s', hv⟩ := hv
   obtain ⟨h1, h2, h3⟩ := after_ok s hs r s'
-  refine ⟨a', st, ?_, _, .callSym (p := .pvalidate) (v := a'.reg 0) rfl rfl room hv h2 (fun _ => rfl) h3, h1⟩
+  refine ⟨a', st.mono fun x hx => ⟨kept_called hs hx.1, hx.2⟩, kept_called hs r.mem, ?_, _, .callSym (p := .pvalidate) (v := a'.reg 0) rfl rfl room hv h2 (fun _ => rfl) h3, h1⟩
   rcases c with ⟨x, y, -⟩ | ⟨x, y, -⟩
   · exact .inl ⟨x, y⟩
   · exact .inr ⟨x, y⟩

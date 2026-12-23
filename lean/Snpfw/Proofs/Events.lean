@@ -87,19 +87,39 @@ theorem stopped_end {img : List Piece} {b : Nat} {s0 : St} {p : MX} {s : IState}
     have := portAt_decode hp p.rip
     rw [hd] at this; cases this; cases hx
 
-/-- A state the model's machine can step from, at a call of a primitive of `rom/handlers.S`, has RSP in the stack. -/
-theorem room_at {img : List Piece} {b : Nat} {m m' : MX} (h : MStep img b m m') {n : String} {len : Nat}
-    (hd : decode m.rip (img.drop (m.rip - b)) = some (.callSym n, len)) : Room 1 (m.reg 4) := by
+/-- At a call of the primitive `n` of `rom/handlers.S`: RSP is in the stack, with room; and `n` is one of the two, PVALIDATE's
+only to make a 4 KB page valid. -/
+def CallOk (n : String) (m : MX) : Prop :=
+  Room 1 (m.reg 4) ∧ (n = "fw_prim_vmgexit_msr" ∨ n = "fw_prim_pvalidate" ∧ m.reg 6 = 0 ∧ m.reg 2 = 1)
+
+/-- A state the model's machine can step from, at a call of a primitive, is `CallOk`, if what follows validates as it may. -/
+theorem call_at {img : List Piece} {b : Nat} {s0 : St} {m m' : MX} (h0 : ∃ t, m.st.trace = s0.trace ++ t) (h : MStep img b m m')
+    (hv : ∃ t, m'.st.trace = s0.trace ++ t ∧ ValidatesOnce t) {n : String} {len : Nat}
+    (hd : decode m.rip (img.drop (m.rip - b)) = some (.callSym n, len)) : CallOk n m := by
   obtain ⟨_, _, _, hd', hx⟩ := h
   rw [hd] at hd'; cases hd'
   cases hx with
-  | callSym _ _ h _ => exact h
-
+  | @callSym _ _ p _ s' _ _ _ _ hsym hr hroom hrun =>
+    refine ⟨hroom, ?_⟩
+    cases p <;> simp only [PrimOp.routine, reduceCtorEq] at hr
+    · exact .inl hsym.symm
+    · refine .inr ⟨hsym.symm, ?_⟩
+      obtain ⟨t0, e0⟩ := h0
+      obtain ⟨t, e, -, hv⟩ := hv
+      have ht : s'.trace = m.st.trace ++ [.pvalidate (m.reg 7) (m.reg 6) (m.reg 2)] := by
+        have hrun : Prim.pvalidate (m.reg 7) (m.reg 6) (m.reg 2) m.st = _ := hrun
+        unfold Prim.pvalidate at hrun
+        dsimp only at hrun
+        (repeat' split at hrun) <;> (cases hrun; rfl)
+      have e : s'.trace = s0.trace ++ t := e
+      rw [ht, e0, List.append_assoc] at e
+      have := hv (m.reg 7) (m.reg 6) (m.reg 2) (by rw [← List.append_cancel_left e]; simp)
+      exact ⟨this.1, this.2.1⟩
 
 /-- **The ROM's bytes from `fw_entry`, with events.**  At any moment `s` of any run, with any events:
 either the kernel has been entered, at a state `p` that is `Entered` (`rom_boot`'s good end), or nothing has
 been handed over and the run is `Within` what it may do; and then, if the CPU still runs, it runs the
-ROM's bytes, and when it is at a call of a primitive of `rom/handlers.S`, RSP is in the stack, with room (`Room`). -/
+ROM's bytes, and at a call of a primitive of `rom/handlers.S`, RSP is in the stack, with room, and the arguments are the two's (`CallOk`). -/
 theorem rom_entry_events (b : Nat) (hb : b + (image RomCode.romCode).length < 2 ^ 64) (m : MX)
     (hsh : ∀ x, m.st.shared x = true → Boot.Region desc 4096 x ∨ Boot.Region bounce 0x10000 x ∨ Boot.Region ghcb_page 4096 x)
     (hpc : m.rip = b + codeAt RomCode.romCode (Program.code rom).length) {s : IState}
@@ -109,10 +129,10 @@ theorem rom_entry_events (b : Nat) (hb : b + (image RomCode.romCode).length < 2 
       (b ≤ m'.rip ∧ m'.rip < b + (image RomCode.romCode).length) ∧
       (∃ mi len, decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) = some (mi, len)) ∧
       ∀ n len, decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) = some (.callSym n, len) →
-        Room 1 (m'.reg 4)) := by
+        CallOk n m') := by
   have noCall : ∀ {p}, Stopped (image RomCode.romCode) b m.st p → ∀ n len,
       decode p.rip ((image RomCode.romCode).drop (p.rip - b)) = some (.callSym n, len) →
-        Room 1 (p.reg 4) := fun {p} ⟨_, hd, _⟩ n len h => by rw [hd] at h; cases h
+        CallOk n p := fun {p} ⟨_, hd, _⟩ n len h => by rw [hd] at h; cases h
   have inHlt : ∀ {p}, Stopped (image RomCode.romCode) b m.st p →
       b ≤ p.rip ∧ p.rip < b + (image RomCode.romCode).length := fun {p} ⟨h1, hd, _⟩ => by
     refine ⟨h1, ?_⟩
@@ -136,11 +156,14 @@ theorem rom_entry_events (b : Nat) (hb : b + (image RomCode.romCode).length < 2 
         rcases hp' with hp' | hp'
         · exact .inl ⟨m', hp', h1, .refl⟩
         · exact .inr ⟨hw, fun _ e => by cases e; exact ⟨inHlt hp', inDec hp', noCall hp'⟩⟩
-      | step he _ =>
+      | step he hall =>
         obtain ⟨_, hs⟩ := he
         have hd : ∃ mi len, decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) = some (mi, len) := by
           obtain ⟨mi, len, _, hd, _⟩ := hs; exact ⟨mi, len, hd⟩
-        exact .inr ⟨hw, fun _ e => by cases e; exact ⟨hs.inside, hd, fun _ _ => room_at hs⟩⟩
+        obtain ⟨p', hp', h3⟩ := (hall _ hs).exists
+        obtain ⟨t1, e1, -, hv, -⟩ := within_of (h1.snoc hs) h3 hp'
+        have ⟨t0, e0, _⟩ := hw
+        exact .inr ⟨hw, fun _ e => by cases e; exact ⟨hs.inside, hd, fun n len hc => call_at ⟨t0, e0⟩ hs ⟨t1, e1, hv⟩ hc⟩⟩
     · exact .inr ⟨hw, fun _ e => nomatch e⟩
 
 /-! ## 32-bit -/
@@ -264,7 +287,7 @@ theorem rom_boot_events (cpu : Cpu) {img32 rest : List Piece} {b32 A : Nat} (hb3
             (b ≤ m'.rip ∧ m'.rip < b + (image RomCode.romCode).length) ∧
             (∃ mi len, decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) = some (mi, len)) ∧
             ∀ n len, decode m'.rip ((image RomCode.romCode).drop (m'.rip - b)) = some (.callSym n, len) →
-              Room 1 (m'.reg 4)) := by
+              CallOk n m') := by
   have hP := runs32_end hb32 himg (fun m h => by
     rcases h with ⟨h, -⟩ | ⟨_, -, h, -⟩
     · exact .inl h
