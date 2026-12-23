@@ -64,13 +64,15 @@ what comes out, and the guest treats QEMU and KVM as the attacker.
 The chip's attestation report says what was launched. `rom/verify.lisp` works out the measurement to expect. It checks the report's
 signature up to AMD's Milan root key, whose hash is pinned in the script, and then the signed fields: the measurement, the
 REPORT_DATA you asked the guest for, the exact policy (`SNP_POLICY`, default QEMU's 0x30000: no debugging, no migration agent),
-and a lowest TCB you give. It does not check AMD's revocation list. It uses
+and a lowest TCB you give. It also checks AMD's revocation list (`CRL`): signed by the same root key, current, and not listing the
+key that signed the chip's. That list covers AMD's signing keys; a single chip's stolen key would not be expected on it. Fetch it
+from `https://kdsintf.amd.com/vcek/v1/Milan/crl` each time, as an older one passes until it runs out. The verifier uses
 [`cl-sev-snp`](https://github.com/modus-lisp/cl-sev-snp), in Common Lisp, and runs on SBCL or on
 [Modus](https://github.com/modus-lisp/modus). This part is tested, not proved.
 
 ```sh
 rom/verify.lisp measure ROM KERNEL INITRD CMDLINE CPUS
-rom/verify.lisp report REPORT CERT_CHAIN VCEK MEASUREMENT REPORT_DATA MIN_TCB
+rom/verify.lisp report REPORT CERT_CHAIN VCEK CRL MEASUREMENT REPORT_DATA MIN_TCB
 ```
 
 Set `CL_SEV_SNP` to a checkout of `cl-sev-snp`, and `MODUS_LISP` to the directory that holds its dependencies (`natrium`, `cram`,

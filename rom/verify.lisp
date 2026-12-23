@@ -2,7 +2,7 @@
 ;;;; rom/verify.lisp -- what a guest's owner checks, with cl-sev-snp (pure Common Lisp) on $LISP (default sbcl; modus too):
 ;;;;
 ;;;;   rom/verify.lisp measure ROM KERNEL INITRD CMDLINE CPUS     print the launch measurement SEV-SNP must report
-;;;;   rom/verify.lisp report REPORT CERT_CHAIN VCEK MEASUREMENT REPORT_DATA MIN_TCB
+;;;;   rom/verify.lisp report REPORT CERT_CHAIN VCEK CRL MEASUREMENT REPORT_DATA MIN_TCB
 ;;;;                     the report (1184 bytes) is signed by that VCEK, the VCEK by AMD's ASK, the ASK by AMD's Milan
 ;;;;                     root key, whose certificate's SHA-256 is below; the report has the VCEK's chip and TCB, is from
 ;;;;                     VMPL 0, version 2 or later; its MEASUREMENT is the one given (from `measure`), its REPORT_DATA
@@ -12,7 +12,12 @@
 ;;;;                     chip ID unmasked (so it is bound to the VCEK's chip); and its reported and launch TCBs are
 ;;;;                     at least MIN_TCB in each of the boot loader, TEE, SNP and microcode levels (MIN_TCB as 16 hex
 ;;;;                     digits, byte 0 first, the way AMD's key server names a VCEK: Milan's 04000000000017d5 is boot
-;;;;                     loader 4, TEE 0, SNP 0x17, microcode 0xd5).  Not checked: AMD's revocation list.
+;;;;                     loader 4, TEE 0, SNP 0x17, microcode 0xd5).  CRL is AMD's revocation list for Milan
+;;;;                     (.../vcek/v1/Milan/crl, DER): it must be signed by the same root key, be current (from its
+;;;;                     thisUpdate to its nextUpdate, by this machine's clock), and list neither the ASK nor the VCEK.
+;;;;                     It is the root key's list, so of the ASKs, the keys that sign VCEKs; a VCEK's certificate
+;;;;                     names no list, so do not expect one chip's stolen key to show up here.
+;;;;                     Fetch it afresh: an older list that has not run out yet is accepted.
 ;;;;
 ;;;; Exit 0 only if it holds.  $CL_SEV_SNP is cl-sev-snp's directory, $MODUS_LISP the one its dependencies are under.
 
@@ -31,7 +36,9 @@
 ;;; ARK-Milan, from AMD's key server.
 (defparameter *milan-ark* "69d063b45344d26a2e94e1f4210de49ef555308287d4c174445c95639a540bcd")
 
-(defun octets (path) (funcall (find-symbol "READ-FILE-OCTETS" "CL-SEV-SNP") path))
+(defun octets (path)
+  (unless (probe-file path) (error "there is no file ~a" path))
+  (funcall (find-symbol "READ-FILE-OCTETS" "CL-SEV-SNP") path))
 (defun snp (name &rest args) (apply (find-symbol name "CL-SEV-SNP") args))
 (defun hex (v) (snp "HEX-STRING" v))
 
@@ -74,16 +81,16 @@
                        do (fail "~a TCB: ~a level ~d, below ~d" name part (aref v (+ at i)) (aref min i)))))
     (nreverse failures)))
 
-(defun check-report (path chain vcek measurement data min-tcb)
+(defun check-report (path chain vcek crl measurement data min-tcb)
   (destructuring-bind (ask ark) (snp "PEM-TO-DER-LIST" (map 'string #'code-char (octets chain)))
     (let* ((root (hex (snp "SHA256" ark))) (v (octets path)) (r (snp "PARSE-SNP-REPORT" v)))
       (cond ((string/= root *milan-ark*) (format t "the chain's root is not AMD's Milan key: ~a~%" root) nil)
             ((/= (length v) 1184) (format t "the report is ~d bytes, not 1184~%" (length v)) nil)
-            (t (multiple-value-bind (ok failures) (snp "VERIFY-SNP-REPORT" r ark ask (octets vcek))
+            (t (multiple-value-bind (ok failures) (snp "VERIFY-SNP-REPORT" r ark ask (octets vcek) :crl-der (octets crl))
                  (let ((all (append failures (report-fields (coerce v '(simple-array (unsigned-byte 8) (*)))
                                                             (string-downcase measurement) (string-downcase data) min-tcb))))
                    (if (and ok (null all))
-                       (format t "signed by the VCEK of chip ~a..., up to AMD's Milan root key; measurement, report_data, ~
+                       (format t "signed by the VCEK of chip ~a..., up to AMD's Milan root key, not revoked; measurement, report_data, ~
                                   policy and TCB as expected~%" (subseq (hex (snp "SNP-REPORT-CHIP-ID" r)) 0 16))
                        (format t "does not verify: ~{~a~^; ~}~%" all))
                    (and ok (null all)))))))))
@@ -92,7 +99,7 @@
   (finish-output)
   (uiop:quit
    (if (handler-case (cond ((and (equal verb "measure") (= 6 (length args))) (apply #'print-measurement (rest args)))
-                           ((and (equal verb "report") (= 7 (length args))) (apply #'check-report (rest args)))
-                           (t (format t "usage: rom/verify.lisp measure ROM KERNEL INITRD CMDLINE CPUS | report REPORT CERT_CHAIN VCEK MEASUREMENT REPORT_DATA MIN_TCB~%")))
+                           ((and (equal verb "report") (= 8 (length args))) (apply #'check-report (rest args)))
+                           (t (format t "usage: rom/verify.lisp measure ROM KERNEL INITRD CMDLINE CPUS | report REPORT CERT_CHAIN VCEK CRL MEASUREMENT REPORT_DATA MIN_TCB~%")))
          (error (e) (format t "error: ~a~%" e) nil))
        0 1)))

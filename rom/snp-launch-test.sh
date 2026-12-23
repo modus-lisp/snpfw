@@ -30,7 +30,8 @@
 #                   must also verify up to AMD's Milan root key, and rom/verify.lisp checks the
 #                   signed report's own measurement, REPORT_DATA, policy ($SNP_POLICY, default
 #                   QEMU's 0x30000) and TCB (at least $SNP_MIN_TCB, default this chip's) too
-#                   (the VCEK and AMD's certificates are fetched once from AMD's key server into DIR).
+#                   (the VCEK and AMD's certificates are fetched once from AMD's key server into DIR,
+#                   AMD's revocation list, which must be current and not have the ASK, every time).
 # The kernel must be built with CONFIG_AMD_MEM_ENCRYPT.  SNP_ROM=FILE launches FILE in place of
 # the built ROM.  $LISP (default sbcl; modus too) runs verify.lisp.  SNP_CPUS=N gives the guest N CPUs (default 1); Linux must start them all.
 set -e
@@ -130,14 +131,17 @@ if [ -n "$SNP_REPORT" ] && grep -aq "snpfw-report: measurement" "$tmp/serial"; t
     grep -a "snpfw-report: report+" "$tmp/serial" | awk '{printf "%s", $3}' | tr -d '\r' | xxd -r -p > "$tmp/report"
     at() { od -An -v -tx1 -j "$1" -N "$2" "$tmp/report" | tr -d ' \n'; }
     spl() { od -An -tu1 -j "$1" -N 1 "$tmp/report" | tr -d ' '; }
-    chip=$(at 416 64); vcek=$SNP_VCEK/vcek-$(at 416 8)-$(at 384 8).der; chain=$SNP_VCEK/cert_chain-Milan.pem
+    chip=$(at 416 64); vcek=$SNP_VCEK/vcek-$(at 416 8)-$(at 384 8).der; chain=$SNP_VCEK/cert_chain-Milan.pem; crl=$SNP_VCEK/crl-Milan.der
     kds=https://kdsintf.amd.com/vcek/v1/Milan   # what it sends is checked, up to the root key verify.lisp has
     mkdir -p "$SNP_VCEK"
     [ -s "$chain" ] || curl -fsS -o "$chain" "$kds/cert_chain"
     [ -s "$vcek" ] || curl -fsS -o "$vcek" "$kds/$chip?blSPL=$(spl 384)&teeSPL=$(spl 385)&snpSPL=$(spl 390)&ucodeSPL=$(spl 391)"
+    # the revocation list changes: fetch it every time.  If that fails, the last one will do while it is current
+    # (verify.lisp checks that); with none, the report does not verify.
+    if curl -fsS -o "$tmp/crl" "$kds/crl"; then cp "$tmp/crl" "$crl"; fi
     # the lowest TCB accepted: this chip's levels in December 2026; raise it as AMD's security bulletins require
     min_tcb=${SNP_MIN_TCB:-04000000000017d5}
-    if LISP=$LISP "$here/verify.lisp" report "$tmp/report" "$chain" "$vcek" "$want" "$sent" "$min_tcb" > "$tmp/sig" 2>/dev/null
+    if LISP=$LISP "$here/verify.lisp" report "$tmp/report" "$chain" "$vcek" "$crl" "$want" "$sent" "$min_tcb" > "$tmp/sig" 2>/dev/null
     then :; else sig=; fi
     echo "      signature: $(tail -1 "$tmp/sig")"
   fi

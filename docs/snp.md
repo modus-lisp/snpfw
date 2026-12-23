@@ -376,4 +376,8 @@ four refusals.  It does not say which: that an honest host gets the kernel is te
 `cl-sev-snp` (pure Common Lisp).  `snp-launch-test.sh` runs it on a Modus binary that was itself built in an attested SEV-SNP guest and
 is equal to SBCL's build of the same tree.  AMD's Milan root key is pinned in the file by its certificate's SHA-256 (taken from AMD's key server); the
 rest of the chain may come from anywhere.  Beyond the signature it checks the signed fields: the measurement, REPORT_DATA, the
-policy exactly, and that the reported and launch TCBs are at least a floor given; not AMD's revocation list.  `sev-snp-measure` is a cross-check, if installed.  None of this is proved.
+policy exactly, and that the reported and launch TCBs are at least a floor given.  AMD's revocation
+list is required too: signed by the pinned root key, current by the owner's clock, with neither the ASK nor the VCEK on it.  It is
+the root key's list, so it covers the ASK; a VCEK's certificate names no list, and one chip's stolen key is not something it would
+be expected to show.  Someone between the owner and AMD's server can hold back a new list until the old one runs out (AMD's last
+about six weeks), not longer.  `sev-snp-measure` is a cross-check, if installed.  None of this is proved.
