@@ -26,13 +26,13 @@ elab "kernel_rfl" : tactic => do
   g.assign (← Lean.Meta.mkEqRefl a)
 
 /-- The state out of reset, with registers, data segments and memory anything. -/
-def s0 (reg : Nat → UInt32) (seg : Nat → Seg) (mem : Nat → UInt8) : S :=
-  { eip := 0xFFF0, reg, eflags := 2, cr0 := 0x60000010, cs := ⟨0xF000, 0xFFFF0000, 0xFFFF, 0x9B, false⟩,
+def s0 (c : UInt32) (reg : Nat → UInt32) (seg : Nat → Seg) (mem : Nat → UInt8) : S :=
+  { eip := 0xFFF0, reg, eflags := 2, cr0 := c, cs := ⟨0xF000, 0xFFFF0000, 0xFFFF, 0x9B, false⟩,
     seg, gdtr := ⟨0, 0xFFFF⟩, idtr := ⟨0, 0xFFFF⟩, mem }
 
 
-theorem run_fl (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map S.eflags =
-    some (arith 2 (o ((run o 5 (s0 reg seg mem)).getD (s0 reg seg mem))) false) := by kernel_rfl
+theorem run_fl (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map S.eflags =
+    some (arith 2 (o ((run o 5 (s0 c reg seg mem)).getD (s0 c reg seg mem))) false) := by rcases hc with rfl | rfl <;> kernel_rfl
 
 theorem read_write (m : Nat → UInt8) (a : Nat) (v : UInt32) : read32 (write32 m a v) a = v := by
   simp only [read32, write32]
@@ -73,24 +73,24 @@ theorem sub_mask {e m k : UInt32} (h : e &&& m = 0) (hk : m &&& k = k) : e &&& k
 
 /-! ## From the reset vector -/
 
-theorem reset_eq {s : S} (h : Reset s) : s = s0 s.reg s.seg s.mem := by
+theorem reset_eq {s : S} (h : Reset s) : s = s0 s.cr0 s.reg s.seg s.mem := by
   obtain ⟨eip, reg, fl, cr0, cs, seg, g, i, mem⟩ := s
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
-  simp only at h1 h2 h3 h4 h5 h6
-  subst h1 h2 h3 h4 h5 h6; rfl
+  obtain ⟨h1, h2, -, h4, h5, h6⟩ := h
+  simp only at h1 h2 h4 h5 h6
+  subst h1 h2 h4 h5 h6; rfl
 
-theorem run_e1 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map S.eip = some 0xFFFFF288 := by kernel_rfl
-theorem run_e2 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map S.cs = some flatCode := by kernel_rfl
-theorem run_e3 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map S.gdtr = some ⟨0xFFFFF058, 31⟩ := by kernel_rfl
-theorem run_e4 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map S.idtr = some ⟨0xFFFFF080, 111⟩ := by kernel_rfl
-theorem run_e5 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map S.mem = some mem := by kernel_rfl
-theorem run_e6 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map (fun s => (s.cr0 &&& 1).toNat) = some 1 := by kernel_rfl
-theorem run_e7 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map (fun s => s.reg 4) = some 0x9000 := by kernel_rfl
-theorem run_g0 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map (fun s => s.seg 0) = some flatData := by kernel_rfl
-theorem run_g2 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map (fun s => s.seg 2) = some flatData := by kernel_rfl
-theorem run_g3 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map (fun s => s.seg 3) = some flatData := by kernel_rfl
-theorem run_g4 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map (fun s => s.seg 4) = some flatData := by kernel_rfl
-theorem run_g5 (o : S → UInt32) (reg seg mem) : (run o 17 (s0 reg seg mem)).map (fun s => s.seg 5) = some flatData := by kernel_rfl
+theorem run_e1 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map S.eip = some 0xFFFFF288 := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_e2 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map S.cs = some flatCode := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_e3 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map S.gdtr = some ⟨0xFFFFF058, 31⟩ := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_e4 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map S.idtr = some ⟨0xFFFFF080, 111⟩ := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_e5 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map S.mem = some mem := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_e6 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map (fun s => (s.cr0 &&& 1).toNat) = some 1 := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_e7 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map (fun s => s.reg 4) = some 0x9000 := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_g0 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map (fun s => s.seg 0) = some flatData := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_g2 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map (fun s => s.seg 2) = some flatData := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_g3 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map (fun s => s.seg 3) = some flatData := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_g4 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map (fun s => s.seg 4) = some flatData := by rcases hc with rfl | rfl <;> kernel_rfl
+theorem run_g5 (o : S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) : (run o 17 (s0 c reg seg mem)).map (fun s => s.seg 5) = some flatData := by rcases hc with rfl | rfl <;> kernel_rfl
 
 theorem entry_at : reset32Entry = 0xFFFFF288 := by decide +kernel
 theorem gdt_at : Start.base + Start.gdt = 0xFFFFF058 := by decide +kernel
@@ -102,21 +102,22 @@ stack at 0x9000, nothing written to memory. -/
 theorem start_ok (o : S → UInt32) {s : S} (h : Reset s) :
     ∃ s', run o 17 s = some s' ∧ s'.eip = reset32Entry ∧ Prot s' ∧ s'.reg 4 = 0x9000 ∧ s'.mem = s.mem := by
   rw [reset_eq h]
-  generalize s.reg = reg; generalize s.seg = seg; generalize s.mem = mem
-  have e1 := run_e1 o reg seg mem
-  have e2 := run_e2 o reg seg mem
-  have e3 := run_e3 o reg seg mem
-  have e4 := run_e4 o reg seg mem
-  have e5 := run_e5 o reg seg mem
-  have e6 := run_e6 o reg seg mem
-  have e7 := run_e7 o reg seg mem
-  have g0 := run_g0 o reg seg mem
-  have g2 := run_g2 o reg seg mem
-  have g3 := run_g3 o reg seg mem
-  have g4 := run_g4 o reg seg mem
-  have g5 := run_g5 o reg seg mem
-  have e8 := run_fl o reg seg mem
-  generalize run o 17 (s0 reg seg mem) = r at *
+  have hc := h.cr0
+  generalize s.cr0 = c at hc ⊢; generalize s.reg = reg; generalize s.seg = seg; generalize s.mem = mem
+  have e1 := run_e1 o hc reg seg mem
+  have e2 := run_e2 o hc reg seg mem
+  have e3 := run_e3 o hc reg seg mem
+  have e4 := run_e4 o hc reg seg mem
+  have e5 := run_e5 o hc reg seg mem
+  have e6 := run_e6 o hc reg seg mem
+  have e7 := run_e7 o hc reg seg mem
+  have g0 := run_g0 o hc reg seg mem
+  have g2 := run_g2 o hc reg seg mem
+  have g3 := run_g3 o hc reg seg mem
+  have g4 := run_g4 o hc reg seg mem
+  have g5 := run_g5 o hc reg seg mem
+  have e8 := run_fl o hc reg seg mem
+  generalize run o 17 (s0 c reg seg mem) = r at *
   cases r with
   | none => cases e1
   | some s' =>
@@ -133,9 +134,11 @@ theorem start_idt (o : S → UInt32) {s : S} (h : Reset s) {k : Nat} (hk : k < 1
     ∃ s', run o k s = some s' ∧ s'.idtr = ⟨0, 0xFFFF⟩ ∧ ∀ v, v < 256 → s'.idtr.base + 8 * v + 7 < 0x1000 := by
   have key : (run o k s).map S.idtr = some ⟨0, 0xFFFF⟩ := by
     rw [reset_eq h]
-    generalize s.reg = reg; generalize s.seg = seg; generalize s.mem = mem
+    have hc := h.cr0
+    generalize s.cr0 = c at hc ⊢; generalize s.reg = reg; generalize s.seg = seg; generalize s.mem = mem
     have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 ∨ k = 8 ∨ k = 9 ∨ k = 10 ∨ k = 11 ∨
         k = 12 ∨ k = 13 ∨ k = 14 ∨ k = 15 := by omega
+    rcases hc with rfl | rfl <;>
     rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       kernel_rfl
   cases hr : run o k s with

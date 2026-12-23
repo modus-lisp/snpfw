@@ -8,7 +8,8 @@
 ;;;;                     VMPL 0, version 2 or later; its MEASUREMENT is the one given (from `measure`), its REPORT_DATA
 ;;;;                     the one given (the nonce the guest was asked to put there), both in hex; its policy is
 ;;;;                     $SNP_POLICY exactly (default 0x30000, QEMU's: SMT allowed, no debugging, no migration agent,
-;;;;                     ABI 0.0 or later), so no bit the owner did not choose; and its reported and launch TCBs are
+;;;;                     ABI 0.0 or later), so no bit the owner did not choose; it is signed by the VCEK, with the
+;;;;                     chip ID unmasked (so it is bound to the VCEK's chip); and its reported and launch TCBs are
 ;;;;                     at least MIN_TCB in each of the boot loader, TEE, SNP and microcode levels (MIN_TCB as 16 hex
 ;;;;                     digits, byte 0 first, the way AMD's key server names a VCEK: Milan's 04000000000017d5 is boot
 ;;;;                     loader 4, TEE 0, SNP 0x17, microcode 0xd5).  Not checked: AMD's revocation list.
@@ -64,6 +65,9 @@
       (unless (equalp (subseq v #x50 #x90) (unhex data 64 "REPORT_DATA"))
         (fail "report_data ~a, not the one asked for" (hex (subseq v #x50 #x90))))
       (unless (= (le v 8 8) policy) (fail "policy #x~x, not #x~x" (le v 8 8) policy))
+      ;; byte 0x48: bit 1 MASK_CHIP_KEY, bits 4:2 SIGNING_KEY (0 the VCEK); the chip ID must be there to bind to the VCEK
+      (unless (zerop (ldb (byte 4 1) (aref v #x48))) (fail "signing key field #x~x: not the VCEK, unmasked" (aref v #x48)))
+      (when (every #'zerop (subseq v #x1a0 #x1e0)) (fail "the chip ID is masked (all zeros)"))
       (loop for (at . name) in '((#x180 . "reported") (#x1f0 . "launch"))
             do (loop for (i . part) in *tcb-parts*
                      unless (>= (aref v (+ at i)) (aref min i))

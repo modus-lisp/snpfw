@@ -218,7 +218,7 @@ theorem start_reach {H : Hw} {s0 : Start.S} (h0 : Start.Reset s0) {c3 c4 : UInt3
     have hk' : k < 17 := by omega
     obtain ⟨s', hs'⟩ : ∃ s', Start.run H.o (k + 1) s0 = some s' := by
       by_cases h17 : k + 1 < 17
-      · have := start_ip H.o s0.reg s0.seg s0.mem (k + 1) h17
+      · have := start_ip H.o h0.cr0 s0.reg s0.seg s0.mem (k + 1) h17
         rw [← reset_eq h0] at this
         obtain ⟨s', e, -⟩ := Option.map_eq_some_iff.mp this
         exact ⟨s', e⟩

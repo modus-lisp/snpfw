@@ -293,11 +293,12 @@ inductive ERuns (o : S → UInt32) : S → S → Prop where
 /-! ## The two ends -/
 
 /-- The CPU out of reset (APM vol. 2, "Processor Initialization"), as far as the code depends on it:
-real mode, at the reset vector. -/
+real mode, at the reset vector.  CR0 is 0x60000010 at a power-on reset, and 0x10 in the state an SEV-SNP launch
+gives the boot CPU (its VMSA, which the launch measures): either. -/
 structure Reset (s : S) : Prop where
   eip : s.eip = 0xFFF0
   cs : s.cs = ⟨0xF000, 0xFFFF0000, 0xFFFF, 0x9B, false⟩
-  cr0 : s.cr0 = 0x60000010
+  cr0 : s.cr0 = 0x10 ∨ s.cr0 = 0x60000010
   eflags : s.eflags = 2
   gdtr : s.gdtr = ⟨0, 0xFFFF⟩
   idtr : s.idtr = ⟨0, 0xFFFF⟩

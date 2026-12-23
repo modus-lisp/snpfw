@@ -405,11 +405,16 @@ over before the 64-bit check fails `measured_boot_stop_quiet`.
   stopped, and has handed nothing over.  Each part runs on its own machine, and the machines are joined by rules: the
   same registers and memory on both sides of the far jump (`Far`) and of `fw_entry` (`Enter`), where what the
   program's machine calls shared is what the CPU's walk over the tables in memory finds no C-bit on.
+  The reset state (`Start.Reset`) has CR0 0x10, as the SNP launch's VMSA gives the boot CPU, or 0x60000010, a power-on
+  reset; the start is proved for both.  "Stopped" (`off`) is a step from anywhere, after the hand-over too, and says
+  nothing; the model has no kernel to run, so the theorem is about the moments up to its first instruction.
 
   Assumed: each machine, as listed here; those joins; that
   the CPUID page gives the C-bit's true place; that an event while long mode is on and the IDT still the 32-bit
   one is a shutdown.  And in the compiled program an event or a call of `vmgexit_msr` or `pvalidate` is
-  one step, as proved of the handlers' and primitives' bytes.  The program runs with one memory, the stack's words in it
+  one step, as proved of the handlers' and primitives' bytes on the 64-bit machine (`event_ok`, `call_vmgexit`,
+  `call_pvalidate`): that join is assumed, those proofs are not used inside `whole`.  The RMP changes only by the
+  guest's PVALIDATE: the host taking a page back is not modelled (the guest then faults on it, a stop).  The program runs with one memory, the stack's words in it
   (`Fwl/OneMem.lean`; after a port instruction the bytes the #VC handler writes, its stack and the GHCB page, may be
   anything).  That this machine does what the two-memory one the program is proved on does is proved, not assumed
   (`one_memory`, `Proofs/OneMemory.lean`), and so is that the stack's pages stay private (`stack_private`).

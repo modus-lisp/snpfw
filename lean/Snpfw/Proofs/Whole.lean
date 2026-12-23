@@ -183,24 +183,28 @@ theorem or_pg (x : UInt32) : ¬ (x ||| 0x80000000) &&& 0x80000000 = 0 := by
 /-- Where the start's instructions are: offset and segment base. -/
 def startAt : List (Nat × Nat) := [(0xfff0, 0xFFFF0000), (0xf000, 0xFFFF0000), (0xf001, 0xFFFF0000), (0xf002, 0xFFFF0000), (0xf009, 0xFFFF0000), (0xf00c, 0xFFFF0000), (0xf010, 0xFFFF0000), (0xf013, 0xFFFF0000), (0xfffff01b, 0), (0xfffff01f, 0), (0xfffff021, 0), (0xfffff023, 0), (0xfffff025, 0), (0xfffff027, 0), (0xfffff029, 0), (0xfffff02e, 0), (0xfffff035, 0)]
 
-theorem start_ip (o : Start.S → UInt32) (reg seg mem) : ∀ k < 17, (Start.run o k (s0 reg seg mem)).map Start.S.eip = some (startAt.getD k (0, 0)).1 := by
+theorem start_ip (o : Start.S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) :
+    ∀ k < 17, (Start.run o k (s0 c reg seg mem)).map Start.S.eip = some (startAt.getD k (0, 0)).1 := by
   intro k hk
   have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 ∨ k = 8 ∨ k = 9 ∨ k = 10 ∨ k = 11 ∨ k = 12 ∨ k = 13 ∨
     k = 14 ∨ k = 15 ∨ k = 16 := by omega
+  rcases hc with rfl | rfl <;>
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> kernel_rfl
 
-theorem start_cs (o : Start.S → UInt32) (reg seg mem) : ∀ k < 17, (Start.run o k (s0 reg seg mem)).map Start.S.cs =
+theorem start_cs (o : Start.S → UInt32) {c : UInt32} (hc : c = 0x10 ∨ c = 0x60000010) (reg seg mem) :
+    ∀ k < 17, (Start.run o k (s0 c reg seg mem)).map Start.S.cs =
     some (if k < 8 then ⟨0xF000, 0xFFFF0000, 0xFFFF, 0x9B, false⟩ else Start.flatCode) := by
   intro k hk
   have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 ∨ k = 8 ∨ k = 9 ∨ k = 10 ∨ k = 11 ∨ k = 12 ∨ k = 13 ∨
     k = 14 ∨ k = 15 ∨ k = 16 := by omega
+  rcases hc with rfl | rfl <;>
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> kernel_rfl
 
 /-- The start's instructions are in the ROM, below `fw_reset32`. -/
 theorem start_in (o : Start.S → UInt32) {s : Start.S} (h : Start.Reset s) {k : Nat} (hk : k < 17) {s' : Start.S}
     (r : Start.run o k s = some s') : s'.eip < reset32At ∧ romBase ≤ s'.cs.base + s'.eip ∧ s'.cs.base + s'.eip < 2 ^ 32 := by
-  have h1 := start_ip o s.reg s.seg s.mem k hk
-  have h2 := start_cs o s.reg s.seg s.mem k hk
+  have h1 := start_ip o h.cr0 s.reg s.seg s.mem k hk
+  have h2 := start_cs o h.cr0 s.reg s.seg s.mem k hk
   rw [← reset_eq h, r] at h1 h2
   simp only [Option.map_some, Option.some.injEq] at h1 h2
   rw [h1, h2]
@@ -615,6 +619,7 @@ def InRom (H : Hw) (w0 : W) (mem0 : Nat → UInt8) : W → Prop
   | .prog c => romBase ≤ c.rip ∧ c.rip < romBase + prog.length ∧
       (∀ n len, decode c.rip (prog.drop (c.rip - romBase)) = some (.callSym n, len) → Room 1 (c.reg 4)) ∧
       (∀ a, InStk a → Priv c.st a) ∧ ∃ c0, EnteredAt H w0 c0 ∧ RRuns c0 c ∧ Entry mem0 c0 ∧ Within c0.st c.st
+  -- stopped for good: the host may stop the CPU at any moment, after the hand-over too, so this says nothing
   | .off => True
 
 /-- The CPU is at the first instruction of a kernel entered as `Entered` says, of the run since the program's entry `c0`. -/

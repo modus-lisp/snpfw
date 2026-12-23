@@ -221,9 +221,11 @@ theorem start_last (o : S → UInt32) {s : S} (h : Reset s) :
       ∀ e s1 s', deliver e x = some s1 → ERuns o s1 s' → Dead s' := by
   obtain ⟨s', hr, _, hp, h4, _⟩ := start_ok o h
   have e1 : (run o 16 s).map S.eip = some 0xFFFFF035 := by
-    rw [reset_eq h]; generalize s.reg = reg; generalize s.seg = seg; generalize s.mem = mem; kernel_rfl
+    rw [reset_eq h]; have hc := h.cr0; generalize s.cr0 = c at hc ⊢; generalize s.reg = reg; generalize s.seg = seg
+    generalize s.mem = mem; rcases hc with rfl | rfl <;> kernel_rfl
   have e2 : (run o 16 s).map S.cs = some flatCode := by
-    rw [reset_eq h]; generalize s.reg = reg; generalize s.seg = seg; generalize s.mem = mem; kernel_rfl
+    rw [reset_eq h]; have hc := h.cr0; generalize s.cr0 = c at hc ⊢; generalize s.reg = reg; generalize s.seg = seg
+    generalize s.mem = mem; rcases hc with rfl | rfl <;> kernel_rfl
   rw [run_succ'] at hr
   cases hx : run o 16 s with
   | none => rw [hx] at hr; cases hr
